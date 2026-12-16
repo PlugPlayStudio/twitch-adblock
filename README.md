@@ -1,10 +1,10 @@
 🇬🇧 English | 🇩🇪 [Deutsch](README.de.md)
 
-# 🛡️ Twitch Adblock `v2.0.1` — by Plug&Play Studio
+# 🛡️ Twitch Adblock `v2.0.2` — by Plug&Play Studio
 
 **1-Click Install for Tampermonkey / Violentmonkey — no server required.**
 
-Twitch Adblock (`v2.0.1`) by **Plug&Play Studio** blocks pre-roll and mid-roll ads directly in the Twitch player with a genuinely translucent Apple **Liquid Glass** Shadow DOM Control Center, a draggable floating status pill, and a three-stage adblock pipeline. It works out of the box using a local multi-profile backup waterfall, strict segment filtering, and background quality forcelock, while optionally supporting a self-hosted Node.js manifest proxy (`/backend`).
+Twitch Adblock (`v2.0.2`) by **Plug&Play Studio** blocks pre-roll and mid-roll ads directly in the Twitch player with a genuinely translucent Apple **Liquid Glass** Shadow DOM Control Center, a draggable floating status pill, and a three-stage adblock pipeline. It works out of the box using a local multi-profile backup waterfall, strict segment filtering, and background quality forcelock, while optionally supporting a self-hosted Node.js manifest proxy (`/backend`).
 
 ---
 
@@ -22,7 +22,7 @@ Twitch Adblock (`v2.0.1`) by **Plug&Play Studio** blocks pre-roll and mid-roll a
 
 ---
 
-## ✨ Features (`v2.0.1`)
+## ✨ Features (`v2.0.2`)
 
 - 🪟 **Apple Liquid Glass Control Center & Floating Pill:** Encapsulated in Shadow DOM (`#twitch-adblock-ui-host`) with translucent glass surfaces (`backdrop-filter: blur(36px) saturate(215%) brightness(1.14)`), specular rim highlights, spring-inspired iOS animations, and native fullscreen reparenting. Drag the floating **Adblock** pill anywhere on screen (position persisted automatically) to inspect live telemetry and toggle settings, while a non-blocking live toast (`Blocking Ads` / `Ad Break Finished · Stream Clean`) anchored inside the active video area reports ad breaks in real time.
 - 🔄 **Three-Stage Adblock Pipeline:**
@@ -37,7 +37,7 @@ Twitch Adblock (`v2.0.1`) by **Plug&Play Studio** blocks pre-roll and mid-roll a
 ## 🏗️ Architecture & Local Build
 
 ```text
-├── backend/                 # Optional Node.js ESM manifest proxy (v2.0.1)
+├── backend/                 # Optional Node.js ESM manifest proxy (v2.0.2)
 │   ├── src/
 │   │   ├── config.js        # Env parsing & validation
 │   │   ├── cache.js         # Short-TTL cache, stale-if-error & request coalescing
