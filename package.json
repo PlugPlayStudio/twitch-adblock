@@ -1,0 +1,23 @@
+{
+  "name": "twitch-adblock-userscript",
+  "version": "2.0.0",
+  "description": "Twitch Adblock v2.0.0 userscript core and build pipeline",
+  "author": "PlugPlayStudio",
+  "homepage": "https://github.com/PlugPlayStudio/twitch-adblock",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PlugPlayStudio/twitch-adblock.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PlugPlayStudio/twitch-adblock/issues"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "check": "node --check src/main.js && node --check src/core/config.js && node --check src/core/logger.js && node --check src/core/hlsParser.js && node --check src/core/engine.js && node --check src/core/qualityLock.js && node --check src/core/hooks.js && node --check src/ui/styles.js && node --check src/ui/components.js && node --check src/ui/LiquidGlassUI.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

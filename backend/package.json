@@ -1,0 +1,22 @@
+{
+  "name": "twitch-adblock-backend",
+  "version": "2.0.0",
+  "description": "Manifest proxy with request coalescing, ad detection, and upstream proxy rotation for Twitch Adblock v2",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "check": "node --check src/config.js && node --check src/cache.js && node --check src/proxyPool.js && node --check src/twitchClient.js && node --check src/server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "https-proxy-agent": "^7.0.6",
+    "socks-proxy-agent": "^8.0.5"
+  }
+}
