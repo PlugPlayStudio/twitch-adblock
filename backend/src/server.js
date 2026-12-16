@@ -208,9 +208,9 @@ app.use((err, _req, res, _next) => {
 
 const server = app.listen(config.port, config.host, () => {
   console.log(
-    `[Server] Twitch Adblock backend v2.0.0 listening on http://${config.host}:${config.port} ` +
-      `(proxies: ${proxyPool.size}, auth: ${config.requireApiKey ? 'enabled' : 'disabled'}, ` +
-      `cacheTTL: ${config.manifestCacheTtlMs}ms)`
+    `[Server] Twitch Adblock backend v2.0.1 listening on http://${config.host}:${config.port} ` +
+    `(proxies: ${proxyPool.size}, auth: ${config.requireApiKey ? 'enabled' : 'disabled'}, ` +
+    `cacheTTL: ${config.manifestCacheTtlMs}ms)`
   );
 });
 

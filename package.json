@@ -1,7 +1,7 @@
 {
   "name": "twitch-adblock-userscript",
-  "version": "2.0.0",
-  "description": "Twitch Adblock v2.0.0 userscript core and build pipeline",
+  "version": "2.0.1",
+  "description": "Twitch Adblock v2.0.1 userscript core and build pipeline",
   "author": "PlugPlayStudio",
   "homepage": "https://github.com/PlugPlayStudio/twitch-adblock",
   "repository": {

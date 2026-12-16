@@ -11,7 +11,7 @@ const outFile = path.join(rootDir, 'userscript', 'twitch-adblock.user.js');
 const USERSCRIPT_HEADER = `// ==UserScript==
 // @name         Twitch Adblock
 // @namespace    https://github.com/PlugPlayStudio/twitch-adblock
-// @version      2.0.0
+// @version      2.0.1
 // @description  Blocks Twitch pre-roll and mid-roll ads via optional manifest proxy, local multi-profile waterfall, strict segment filtering, and quality forcelock.
 // @author       PlugPlayStudio
 // @match        *://*.twitch.tv/*

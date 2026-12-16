@@ -1,10 +1,10 @@
 🇩🇪 Deutsch | 🇬🇧 [English](README.md)
 
-# 🛡️ Twitch Adblock `v2.0.0` — von Plug&Play Studio
+# 🛡️ Twitch Adblock `v2.0.1` — von Plug&Play Studio
 
 **1-Klick-Installation für Tampermonkey / Violentmonkey — kein Server erforderlich.**
 
-Twitch Adblock (`v2.0.0`) von **Plug&Play Studio** blockiert Pre-Roll- und Mid-Roll-Werbung direkt im Twitch-Player mit einem transparenten Apple **Liquid Glass** Shadow-DOM-Control-Center, einer verschiebbaren Floating-Status-Pill und einer dreistufigen Adblock-Pipeline. Es funktioniert sofort out-of-the-box über einen lokalen Multi-Profile-Backup-Waterfall, strikte Segment-Filterung und Background-Quality-Forcelock – und unterstützt optional einen selbst gehosteten Node.js-Manifest-Proxy (`/backend`).
+Twitch Adblock (`v2.0.1`) von **Plug&Play Studio** blockiert Pre-Roll- und Mid-Roll-Werbung direkt im Twitch-Player mit einem transparenten Apple **Liquid Glass** Shadow-DOM-Control-Center, einer verschiebbaren Floating-Status-Pill und einer dreistufigen Adblock-Pipeline. Es funktioniert sofort out-of-the-box über einen lokalen Multi-Profile-Backup-Waterfall, strikte Segment-Filterung und Background-Quality-Forcelock – und unterstützt optional einen selbst gehosteten Node.js-Manifest-Proxy (`/backend`).
 
 ---
 
@@ -22,7 +22,7 @@ Twitch Adblock (`v2.0.0`) von **Plug&Play Studio** blockiert Pre-Roll- und Mid-R
 
 ---
 
-## ✨ Features (`v2.0.0`)
+## ✨ Features (`v2.0.1`)
 
 - 🪟 **Apple Liquid Glass Control Center & Floating Pill:** Vollständig im Shadow DOM (`#twitch-adblock-ui-host`) gekapselt – mit luftig-transluzenten Glasflächen (`backdrop-filter: blur(36px) saturate(215%) brightness(1.14)`), Specular-Rim-Highlights, federnden iOS-Animationen und nativer Fullscreen-Unterstützung. Die **Adblock**-Pill lässt sich frei verschieben (Position wird gespeichert), während ein nicht-blockierender Live-Toast (`Blocking Ads` / `Ad Break Finished · Stream Clean`) im oberen linken Videobereich Echtzeit-Feedback liefert.
 - 🔄 **Dreistufige Adblock-Pipeline:**
@@ -37,7 +37,7 @@ Twitch Adblock (`v2.0.0`) von **Plug&Play Studio** blockiert Pre-Roll- und Mid-R
 ## 🏗️ Architektur & lokaler Build
 
 ```text
-├── backend/                 # Optionaler Node.js ESM Manifest-Proxy (v2.0.0)
+├── backend/                 # Optionaler Node.js ESM Manifest-Proxy (v2.0.1)
 │   ├── src/
 │   │   ├── config.js        # Env-Parsing & Validierung
 │   │   ├── cache.js         # Kurzzeit-Cache, stale-if-error & Request-Coalescing

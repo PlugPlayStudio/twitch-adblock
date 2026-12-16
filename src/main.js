@@ -42,7 +42,7 @@ function notifyBridge() {
 
 function getBridgeState() {
   return {
-    version: '2.0.0',
+    version: '2.0.1',
     config: configStore.get(),
     status: engine.getStatus(),
   };
@@ -52,7 +52,7 @@ configStore.subscribe(notifyBridge);
 engine.subscribeStatus(notifyBridge);
 
 pageWindow.__TWITCH_ADBLOCK__ = Object.freeze({
-  version: '2.0.0',
+  version: '2.0.1',
   getState: getBridgeState,
   updateConfig: (patch) => configStore.update(patch),
   resetConfig: () => configStore.reset(),
@@ -67,4 +67,4 @@ pageWindow.__TWITCH_ADBLOCK__ = Object.freeze({
 
 mountLiquidGlassUI(pageWindow.__TWITCH_ADBLOCK__);
 
-logger.info('Core', 'Twitch Adblock v2.0.0 core and UI initialized');
+logger.info('Core', 'Twitch Adblock v2.0.1 core and UI initialized');
