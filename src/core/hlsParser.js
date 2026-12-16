@@ -396,11 +396,22 @@ export function rewriteMediaPlaylist(
     outputSegments.push(segment);
   }
 
+  // Ensure a discontinuity marker precedes the first kept live segment when leading ads were stripped.
+  if (strictMode && leadingStripped > 0 && outputSegments.length > 0) {
+    const firstTags = outputSegments[0].tags;
+    if (!firstTags.includes('#EXT-X-DISCONTINUITY')) {
+      firstTags.unshift('#EXT-X-DISCONTINUITY');
+    }
+  }
+
   // Never emit a known ad segment in Strict Mode. If all segments in the window were ads,
   // substitute the last known clean live segment (for mid-rolls) or keep a valid 0-segment
   // HLS live playlist (for pre-rolls) so the player polls again without playing ads.
   if (strictMode && outputSegments.length === 0 && fallbackSegment?.uri) {
-    const tags = [...(fallbackSegment.tags ?? [])];
+    const rawTags = fallbackSegment.tags ?? [];
+    const tags = stripAllPrefetch
+      ? rawTags.filter((tag) => !tag.startsWith('#EXT-X-TWITCH-PREFETCH:'))
+      : [...rawTags];
     if (!tags.includes('#EXT-X-DISCONTINUITY')) {
       tags.unshift('#EXT-X-DISCONTINUITY');
     }
@@ -409,6 +420,8 @@ export function rewriteMediaPlaylist(
       uri: fallbackSegment.uri,
       isAd: false,
     });
+    // Reserve the previous sequence slot for the substituted segment so the next live segment is not skipped.
+    leadingStripped = Math.max(0, leadingStripped - 1);
   }
 
   const finalHeaders = primary.headers

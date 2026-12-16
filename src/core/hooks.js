@@ -1,4 +1,9 @@
 import { hasAdMarkers, rewriteMediaPlaylist } from './hlsParser.js';
+import {
+  createFirefoxSafeWorkerProxy,
+  installMainThreadFallbackHooks,
+  isFirefoxEnvironment,
+} from './firefoxfix.js';
 
 const WORKER_MSG_TYPE = '__TWITCH_ADBLOCK_PROCESS_M3U8__';
 const WORKER_RES_TYPE = '__TWITCH_ADBLOCK_M3U8_RESULT__';
@@ -382,14 +387,52 @@ function completeSyntheticXhr(xhr, { status, statusText, text, responseURL = '' 
   });
 }
 
+function attachWorkerMessageBridge(worker, { configStore, engine, logger }) {
+  // Intercept internal bridge messages before Twitch's message listeners see them.
+  worker.addEventListener('message', async (event) => {
+    const data = event.data;
+    if (!data || data.type !== WORKER_MSG_TYPE) return;
+
+    event.stopImmediatePropagation();
+
+    let resultText = data.text;
+    try {
+      if (data.kind === 'master-proxy') {
+        resultText = await engine.tryFetchMasterViaProxy(data.url);
+      } else if (data.kind === 'master') {
+        resultText = engine.processMasterPlaylist(data.url, data.text);
+      } else if (data.kind === 'media') {
+        resultText = await engine.processMediaPlaylist(data.url, data.text);
+      }
+    } catch (err) {
+      logger.warn('Hooks', `Worker playlist processing error: ${err.message}`);
+      const cfg = configStore.get();
+      if (cfg.enabled && data.kind === 'media' && hasAdMarkers(data.text)) {
+        resultText = rewriteMediaPlaylist(data.text, { strictMode: cfg.strictMode }).manifest;
+      }
+    }
+
+    try {
+      worker.postMessage({
+        type: WORKER_RES_TYPE,
+        id: data.id,
+        text: resultText,
+      });
+    } catch {
+      // Ignore if the worker was terminated while processing.
+    }
+  });
+}
+
 /**
  * Installs document-start hooks on pageWindow.fetch, XMLHttpRequest, and Worker.
  */
 export function installHooks({ pageWindow, configStore, engine, logger }) {
   const nativeFetch = pageWindow.fetch.bind(pageWindow);
   const NativeWorker = pageWindow.Worker;
+  const firefoxMode = isFirefoxEnvironment();
 
-  pageWindow.fetch = async function hookedFetch(input, init) {
+  const hookedFetch = async function hookedFetch(input, init) {
     const cfg = configStore.get();
     if (!cfg.enabled) {
       return nativeFetch(input, init);
@@ -439,70 +482,62 @@ export function installHooks({ pageWindow, configStore, engine, logger }) {
     return nativeFetch(input, init);
   };
 
-  installXhrHook({ pageWindow, nativeFetch, configStore, engine, logger });
+  if (firefoxMode) {
+    installMainThreadFallbackHooks({
+      pageWindow,
+      hookedFetch,
+      installXhr: () => installXhrHook({ pageWindow, nativeFetch, configStore, engine, logger }),
+      logger,
+    });
+  } else {
+    pageWindow.fetch = hookedFetch;
+    installXhrHook({ pageWindow, nativeFetch, configStore, engine, logger });
+  }
 
   if (typeof NativeWorker === 'function') {
-    pageWindow.Worker = function HookedWorker(scriptURL, options) {
-      const urlString = scriptURL instanceof URL ? scriptURL.href : String(scriptURL);
+    if (firefoxMode) {
+      createFirefoxSafeWorkerProxy(
+        NativeWorker,
+        (urlString) => {
+          const absoluteUrl = new URL(urlString, pageWindow.location.href).href;
+          return {
+            bootstrapCode: buildWorkerBootstrap(absoluteUrl),
+            onWorkerCreated: (worker) =>
+              attachWorkerMessageBridge(worker, { configStore, engine, logger }),
+          };
+        },
+        logger
+      );
+    } else {
+      pageWindow.Worker = function HookedWorker(scriptURL, options) {
+        const urlString = scriptURL instanceof URL ? scriptURL.href : String(scriptURL);
 
-      // Module workers cannot use importScripts(); pass them through unmodified.
-      if (options?.type === 'module') {
-        return new NativeWorker(scriptURL, options);
-      }
-
-      let worker;
-      try {
-        const absoluteUrl = new URL(urlString, pageWindow.location.href).href;
-        const blob = new Blob([buildWorkerBootstrap(absoluteUrl)], {
-          type: 'application/javascript',
-        });
-        const wrapperUrl = URL.createObjectURL(blob);
-        worker = new NativeWorker(wrapperUrl, options);
-        URL.revokeObjectURL(wrapperUrl);
-      } catch (err) {
-        logger.warn('Hooks', `Worker wrap failed, falling back to native Worker: ${err.message}`);
-        return new NativeWorker(scriptURL, options);
-      }
-
-      // Intercept internal bridge messages before Twitch's message listeners see them.
-      worker.addEventListener('message', async (event) => {
-        const data = event.data;
-        if (!data || data.type !== WORKER_MSG_TYPE) return;
-
-        event.stopImmediatePropagation();
-
-        let resultText = data.text;
-        try {
-          if (data.kind === 'master-proxy') {
-            resultText = await engine.tryFetchMasterViaProxy(data.url);
-          } else if (data.kind === 'master') {
-            resultText = engine.processMasterPlaylist(data.url, data.text);
-          } else if (data.kind === 'media') {
-            resultText = await engine.processMediaPlaylist(data.url, data.text);
-          }
-        } catch (err) {
-          logger.warn('Hooks', `Worker playlist processing error: ${err.message}`);
-          const cfg = configStore.get();
-          if (cfg.enabled && data.kind === 'media' && hasAdMarkers(data.text)) {
-            resultText = rewriteMediaPlaylist(data.text, { strictMode: cfg.strictMode }).manifest;
-          }
+        // Module workers cannot use importScripts(); pass them through unmodified.
+        if (options?.type === 'module') {
+          return new NativeWorker(scriptURL, options);
         }
 
+        let worker;
         try {
-          worker.postMessage({
-            type: WORKER_RES_TYPE,
-            id: data.id,
-            text: resultText,
+          const absoluteUrl = new URL(urlString, pageWindow.location.href).href;
+          const blob = new Blob([buildWorkerBootstrap(absoluteUrl)], {
+            type: 'application/javascript',
           });
-        } catch {
-          // Ignore if the worker was terminated while processing.
+          const wrapperUrl = URL.createObjectURL(blob);
+          worker = new NativeWorker(wrapperUrl, options);
+          URL.revokeObjectURL(wrapperUrl);
+        } catch (err) {
+          logger.warn('Hooks', `Worker wrap failed, falling back to native Worker: ${err.message}`);
+          return new NativeWorker(scriptURL, options);
         }
-      });
 
-      return worker;
-    };
+        attachWorkerMessageBridge(worker, { configStore, engine, logger });
 
-    pageWindow.Worker.prototype = NativeWorker.prototype;
+        return worker;
+      };
+
+      pageWindow.Worker.prototype = NativeWorker.prototype;
+    }
   }
 
   logger.info('Hooks', 'Installed fetch, XHR, and Worker hooks');

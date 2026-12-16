@@ -15,6 +15,7 @@ const PROXY_TIMEOUT_MS = 2500;
 const BACKUP_CACHE_TTL_MS = 10_000;
 const TOKEN_CACHE_TTL_MS = 60_000;
 const AD_HOLD_WINDOW_MS = 7000;
+const ZERO_LIVE_FALLBACK_THRESHOLD_MS = 5000;
 const STAGE2_WARN_COOLDOWN_MS = 5000;
 const STAGE2_FAIL_COOLDOWN_MS = 25_000;
 const STAGE2_REQUEST_TIMEOUT_MS = 1200;
@@ -68,21 +69,26 @@ export class AdblockEngine {
     this.wasMutedBeforeAd = null;
     this.stallTimer = null;
     this.stalledSince = 0;
+    this.lastStallVideoTime = null;
     this.lastNudgeAt = 0;
     this.lastEntryRecoveryAt = 0;
+    this.entryRecoveryTimer = null;
     this.channelSwitchedAt = 0;
     this.channelEntryRecovered = false;
     this.channelEpoch = 0;
     this.lastAdSignalAt = 0;
     this.adBreakStartedAt = 0;
     this.firstLiveDuringAdAt = 0;
+    this.lastLiveSegmentsBefore = null;
+    this.zeroLiveSince = 0;
+    this.zeroLiveFallbackActive = false;
     this.holdTimer = null;
     this.lastStage2Warn = { channel: null, at: 0 };
     this.stage2CooldownUntil = new Map();
     this.inFlightBackup = new Map();
 
     this.configStore.subscribe((nextCfg) => {
-      if (!nextCfg.autoMuteAds && this.wasMutedBeforeAd !== null) {
+      if (!nextCfg.autoMuteAds && !this.zeroLiveFallbackActive && this.wasMutedBeforeAd !== null) {
         this.#syncAutoMute(false);
       }
     });
@@ -145,13 +151,20 @@ export class AdblockEngine {
     this.lastAdSignalAt = 0;
     this.adBreakStartedAt = 0;
     this.firstLiveDuringAdAt = 0;
+    this.lastLiveSegmentsBefore = null;
     this.stalledSince = 0;
+    this.lastStallVideoTime = null;
     this.lastNudgeAt = 0;
     this.lastEntryRecoveryAt = 0;
+    if (this.entryRecoveryTimer !== null) {
+      clearTimeout(this.entryRecoveryTimer);
+      this.entryRecoveryTimer = null;
+    }
     this.channelSwitchedAt = Date.now();
     this.channelEntryRecovered = false;
     this.lastStage2Warn = { channel: null, at: 0 };
     this.#clearHoldTimer();
+    this.#clearZeroLiveFallback('channel changed');
 
     this.#updateStatus({
       lastChannel: nextChannel,
@@ -182,6 +195,7 @@ export class AdblockEngine {
       this.holdTimer = null;
       if (!this.status.isAdActive) return;
       if (Date.now() - this.lastAdSignalAt >= AD_HOLD_WINDOW_MS) {
+        this.#clearZeroLiveFallback('ad hold window expired');
         this.#updateStatus({
           isAdActive: false,
           activeStage: this.status.proxyStatus === 'ok' ? 'stage-1-proxy' : 'idle',
@@ -191,13 +205,28 @@ export class AdblockEngine {
     }, AD_HOLD_WINDOW_MS);
   }
 
+  #clearZeroLiveFallback(reason) {
+    const wasActive = this.zeroLiveFallbackActive;
+    const hadStreak = this.zeroLiveSince !== 0;
+    this.zeroLiveSince = 0;
+    this.zeroLiveFallbackActive = false;
+
+    if (wasActive) {
+      this.logger.debug('Engine', `Cleared zero-live-segment fallback (${reason})`);
+      this.#syncAutoMute(this.status.isAdActive);
+    } else if (hadStreak) {
+      this.logger.debug('Engine', `Reset zero-live-segment streak (${reason})`);
+    }
+  }
+
   #syncAutoMute(isAdActive) {
     if (typeof document === 'undefined') return;
     const cfg = this.configStore.get();
     const video = document.querySelector('video');
     if (!video) return;
 
-    if (!cfg.autoMuteAds) {
+    const shouldMute = cfg.autoMuteAds || this.zeroLiveFallbackActive;
+    if (!shouldMute) {
       if (this.wasMutedBeforeAd !== null) {
         video.muted = this.wasMutedBeforeAd;
         this.wasMutedBeforeAd = null;
@@ -232,6 +261,7 @@ export class AdblockEngine {
         this.stallTimer = null;
       }
       this.stalledSince = 0;
+      this.lastStallVideoTime = null;
       return;
     }
 
@@ -242,11 +272,19 @@ export class AdblockEngine {
       const video = document.querySelector('video');
       if (!video || video.paused || video.error) {
         this.stalledSince = 0;
+        this.lastStallVideoTime = null;
         return;
       }
 
       const now = Date.now();
-      if (video.readyState > 2) {
+      const isStrict = this.status.activeStage === 'stage-3-strict';
+      const timeFrozen =
+        isStrict &&
+        this.lastStallVideoTime !== null &&
+        Math.abs(video.currentTime - this.lastStallVideoTime) < 0.01;
+      this.lastStallVideoTime = video.currentTime;
+
+      if (video.readyState > 2 && !timeFrozen) {
         this.stalledSince = 0;
         return;
       }
@@ -256,7 +294,6 @@ export class AdblockEngine {
         return;
       }
 
-      const isStrict = this.status.activeStage === 'stage-3-strict';
       const stallThresholdMs = isStrict ? 1000 : 1500;
       const nudgeCooldownMs = isStrict ? 2200 : 3500;
 
@@ -314,20 +351,38 @@ export class AdblockEngine {
     return false;
   }
 
-  #triggerStrictEntryRecovery() {
+  #triggerStrictEntryRecovery({ delayMs = 0 } = {}) {
     if (typeof document === 'undefined') return;
-    const now = Date.now();
-    if (now - this.lastEntryRecoveryAt < 2000 || now - this.lastNudgeAt < 2200) return;
 
-    const video = document.querySelector('video');
-    if (!video || video.paused || video.error) return;
+    const runRecovery = () => {
+      const now = Date.now();
+      if (now - this.lastEntryRecoveryAt < 2000 || now - this.lastNudgeAt < 2200) return;
 
-    this.lastEntryRecoveryAt = now;
-    if (this.#nudgeVideoToLiveBuffer(video)) {
-      this.lastNudgeAt = now;
-      video.play().catch(() => {});
-      this.logger.debug('Engine', 'Triggered fast strict-entry buffer recovery');
+      const video = document.querySelector('video');
+      if (!video || video.paused || video.error) return;
+
+      this.lastEntryRecoveryAt = now;
+      if (this.#nudgeVideoToLiveBuffer(video)) {
+        this.lastNudgeAt = now;
+        video.play().catch(() => {});
+        this.logger.debug('Engine', 'Triggered fast strict-entry buffer recovery');
+      }
+    };
+
+    if (delayMs > 0) {
+      if (this.entryRecoveryTimer !== null) {
+        clearTimeout(this.entryRecoveryTimer);
+      }
+      const scheduledEpoch = this.channelEpoch;
+      this.entryRecoveryTimer = setTimeout(() => {
+        this.entryRecoveryTimer = null;
+        if (scheduledEpoch !== this.channelEpoch) return;
+        runRecovery();
+      }, delayMs);
+      return;
     }
+
+    runRecovery();
   }
 
   /**
@@ -419,12 +474,18 @@ export class AdblockEngine {
         }
       }
       if (this.status.isAdActive) {
+        if (this.status.activeStage === 'stage-3-strict' && this.lastLiveSegmentsBefore === 0) {
+          this.lastLiveSegmentsBefore = null;
+          this.#triggerStrictEntryRecovery({ delayMs: 250 });
+        }
         const withinHoldWindow = Date.now() - this.lastAdSignalAt < AD_HOLD_WINDOW_MS;
         if (!withinHoldWindow) {
           this.#clearHoldTimer();
           const liveResumedAfterMs = this.adBreakStartedAt > 0 ? Date.now() - this.adBreakStartedAt : 0;
           this.adBreakStartedAt = 0;
           this.firstLiveDuringAdAt = 0;
+          this.lastLiveSegmentsBefore = null;
+          this.#clearZeroLiveFallback('ad break ended');
           this.logger.debug('Engine', 'Ad break ended, live stream resumed', {
             channel,
             liveResumedAfterMs,
@@ -474,14 +535,51 @@ export class AdblockEngine {
       }
     }
 
-    const useMuteKeep = !backupResult && cfg.noBackupMode === 'mute-keep';
-    const effectiveStrict = useMuteKeep ? false : cfg.strictMode;
+    const preliminaryMuteKeep =
+      !backupResult && (cfg.noBackupMode === 'mute-keep' || this.zeroLiveFallbackActive);
 
-    const rewritten = rewriteMediaPlaylist(manifest, {
+    let rewritten = rewriteMediaPlaylist(manifest, {
       backupManifest: backupResult?.manifest ?? null,
-      strictMode: effectiveStrict,
+      strictMode: preliminaryMuteKeep ? false : cfg.strictMode,
       fallbackSegment,
     });
+
+    if (!backupResult && cfg.noBackupMode === 'strict' && cfg.strictMode) {
+      if (rewritten.stats.liveSegmentsBefore === 0) {
+        if (this.zeroLiveSince === 0) {
+          this.zeroLiveSince = Date.now();
+        } else if (
+          !this.zeroLiveFallbackActive &&
+          Date.now() - this.zeroLiveSince >= ZERO_LIVE_FALLBACK_THRESHOLD_MS
+        ) {
+          this.zeroLiveFallbackActive = true;
+          this.logger.info('Engine', 'Zero-live-segment fallback activated (mute-keep)', {
+            channel,
+            zeroLiveDurationMs: Date.now() - this.zeroLiveSince,
+          });
+          rewritten = rewriteMediaPlaylist(manifest, {
+            backupManifest: null,
+            strictMode: false,
+            fallbackSegment,
+          });
+        }
+      } else if (this.zeroLiveSince !== 0 || this.zeroLiveFallbackActive) {
+        const wasFallbackActive = this.zeroLiveFallbackActive;
+        this.#clearZeroLiveFallback('live segments resumed');
+        if (wasFallbackActive) {
+          rewritten = rewriteMediaPlaylist(manifest, {
+            backupManifest: null,
+            strictMode: cfg.strictMode,
+            fallbackSegment,
+          });
+        }
+      }
+    } else if (this.zeroLiveSince !== 0 || this.zeroLiveFallbackActive) {
+      this.#clearZeroLiveFallback(backupResult ? 'backup stream found' : 'noBackupMode changed');
+    }
+
+    const useMuteKeep =
+      !backupResult && (cfg.noBackupMode === 'mute-keep' || this.zeroLiveFallbackActive);
 
     if (rewritten.stats.liveSegmentsBefore > 0 && this.firstLiveDuringAdAt === 0 && this.adBreakStartedAt > 0) {
       this.firstLiveDuringAdAt = Date.now();
@@ -515,18 +613,26 @@ export class AdblockEngine {
       adsBlockedCount: this.status.adsBlockedCount + (isNewAdBreak ? 1 : 0),
     });
 
+    if (this.zeroLiveFallbackActive) {
+      this.#syncAutoMute(true);
+    }
+
     const withinSwitchWindow =
       !this.channelEntryRecovered &&
       this.channelSwitchedAt > 0 &&
       Date.now() - this.channelSwitchedAt <= 4000;
 
+    const liveTransitionedFromZero =
+      this.lastLiveSegmentsBefore === 0 && rewritten.stats.liveSegmentsBefore >= 1;
+    this.lastLiveSegmentsBefore = rewritten.stats.liveSegmentsBefore;
+
     if (
       stage === 'stage-3-strict' &&
-      rewritten.stats.strippedCount > 0 &&
-      (isNewAdBreak || withinSwitchWindow)
+      (liveTransitionedFromZero ||
+        (rewritten.stats.strippedCount > 0 && (isNewAdBreak || withinSwitchWindow)))
     ) {
       this.channelEntryRecovered = true;
-      this.#triggerStrictEntryRecovery();
+      this.#triggerStrictEntryRecovery({ delayMs: liveTransitionedFromZero ? 250 : 0 });
     }
 
     if (isNewAdBreak || stageChanged) {

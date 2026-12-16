@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Adblock
 // @namespace    https://github.com/PlugPlayStudio/twitch-adblock
-// @version      2.0.1
+// @version      2.0.2
 // @description  Blocks Twitch pre-roll and mid-roll ads via optional manifest proxy, local multi-profile waterfall, strict segment filtering, and quality forcelock.
 // @author       PlugPlayStudio
 // @match        *://*.twitch.tv/*
@@ -486,8 +486,15 @@
       seenKeptSegment = true;
       outputSegments.push(segment);
     }
+    if (strictMode && leadingStripped > 0 && outputSegments.length > 0) {
+      const firstTags = outputSegments[0].tags;
+      if (!firstTags.includes("#EXT-X-DISCONTINUITY")) {
+        firstTags.unshift("#EXT-X-DISCONTINUITY");
+      }
+    }
     if (strictMode && outputSegments.length === 0 && fallbackSegment?.uri) {
-      const tags = [...fallbackSegment.tags ?? []];
+      const rawTags = fallbackSegment.tags ?? [];
+      const tags = stripAllPrefetch ? rawTags.filter((tag) => !tag.startsWith("#EXT-X-TWITCH-PREFETCH:")) : [...rawTags];
       if (!tags.includes("#EXT-X-DISCONTINUITY")) {
         tags.unshift("#EXT-X-DISCONTINUITY");
       }
@@ -496,6 +503,7 @@
         uri: fallbackSegment.uri,
         isAd: false
       });
+      leadingStripped = Math.max(0, leadingStripped - 1);
     }
     const finalHeaders = primary.headers.filter((line) => {
       if ((stripAllPrefetch || lineContainsAdTag(line)) && line.startsWith("#EXT-X-TWITCH-PREFETCH:")) {
@@ -533,6 +541,7 @@
   var BACKUP_CACHE_TTL_MS = 1e4;
   var TOKEN_CACHE_TTL_MS = 6e4;
   var AD_HOLD_WINDOW_MS = 7e3;
+  var ZERO_LIVE_FALLBACK_THRESHOLD_MS = 5e3;
   var STAGE2_WARN_COOLDOWN_MS = 5e3;
   var STAGE2_FAIL_COOLDOWN_MS = 25e3;
   var STAGE2_REQUEST_TIMEOUT_MS = 1200;
@@ -575,20 +584,25 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
       this.wasMutedBeforeAd = null;
       this.stallTimer = null;
       this.stalledSince = 0;
+      this.lastStallVideoTime = null;
       this.lastNudgeAt = 0;
       this.lastEntryRecoveryAt = 0;
+      this.entryRecoveryTimer = null;
       this.channelSwitchedAt = 0;
       this.channelEntryRecovered = false;
       this.channelEpoch = 0;
       this.lastAdSignalAt = 0;
       this.adBreakStartedAt = 0;
       this.firstLiveDuringAdAt = 0;
+      this.lastLiveSegmentsBefore = null;
+      this.zeroLiveSince = 0;
+      this.zeroLiveFallbackActive = false;
       this.holdTimer = null;
       this.lastStage2Warn = { channel: null, at: 0 };
       this.stage2CooldownUntil = /* @__PURE__ */ new Map();
       this.inFlightBackup = /* @__PURE__ */ new Map();
       this.configStore.subscribe((nextCfg) => {
-        if (!nextCfg.autoMuteAds && this.wasMutedBeforeAd !== null) {
+        if (!nextCfg.autoMuteAds && !this.zeroLiveFallbackActive && this.wasMutedBeforeAd !== null) {
           this.#syncAutoMute(false);
         }
       });
@@ -640,13 +654,20 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
       this.lastAdSignalAt = 0;
       this.adBreakStartedAt = 0;
       this.firstLiveDuringAdAt = 0;
+      this.lastLiveSegmentsBefore = null;
       this.stalledSince = 0;
+      this.lastStallVideoTime = null;
       this.lastNudgeAt = 0;
       this.lastEntryRecoveryAt = 0;
+      if (this.entryRecoveryTimer !== null) {
+        clearTimeout(this.entryRecoveryTimer);
+        this.entryRecoveryTimer = null;
+      }
       this.channelSwitchedAt = Date.now();
       this.channelEntryRecovered = false;
       this.lastStage2Warn = { channel: null, at: 0 };
       this.#clearHoldTimer();
+      this.#clearZeroLiveFallback("channel changed");
       this.#updateStatus({
         lastChannel: nextChannel,
         isAdActive: false,
@@ -673,6 +694,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
         this.holdTimer = null;
         if (!this.status.isAdActive) return;
         if (Date.now() - this.lastAdSignalAt >= AD_HOLD_WINDOW_MS) {
+          this.#clearZeroLiveFallback("ad hold window expired");
           this.#updateStatus({
             isAdActive: false,
             activeStage: this.status.proxyStatus === "ok" ? "stage-1-proxy" : "idle",
@@ -681,12 +703,25 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
         }
       }, AD_HOLD_WINDOW_MS);
     }
+    #clearZeroLiveFallback(reason) {
+      const wasActive = this.zeroLiveFallbackActive;
+      const hadStreak = this.zeroLiveSince !== 0;
+      this.zeroLiveSince = 0;
+      this.zeroLiveFallbackActive = false;
+      if (wasActive) {
+        this.logger.debug("Engine", `Cleared zero-live-segment fallback (${reason})`);
+        this.#syncAutoMute(this.status.isAdActive);
+      } else if (hadStreak) {
+        this.logger.debug("Engine", `Reset zero-live-segment streak (${reason})`);
+      }
+    }
     #syncAutoMute(isAdActive) {
       if (typeof document === "undefined") return;
       const cfg = this.configStore.get();
       const video = document.querySelector("video");
       if (!video) return;
-      if (!cfg.autoMuteAds) {
+      const shouldMute = cfg.autoMuteAds || this.zeroLiveFallbackActive;
+      if (!shouldMute) {
         if (this.wasMutedBeforeAd !== null) {
           video.muted = this.wasMutedBeforeAd;
           this.wasMutedBeforeAd = null;
@@ -719,6 +754,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
           this.stallTimer = null;
         }
         this.stalledSince = 0;
+        this.lastStallVideoTime = null;
         return;
       }
       if (this.stallTimer !== null || typeof document === "undefined") return;
@@ -727,10 +763,14 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
         const video = document.querySelector("video");
         if (!video || video.paused || video.error) {
           this.stalledSince = 0;
+          this.lastStallVideoTime = null;
           return;
         }
         const now = Date.now();
-        if (video.readyState > 2) {
+        const isStrict = this.status.activeStage === "stage-3-strict";
+        const timeFrozen = isStrict && this.lastStallVideoTime !== null && Math.abs(video.currentTime - this.lastStallVideoTime) < 0.01;
+        this.lastStallVideoTime = video.currentTime;
+        if (video.readyState > 2 && !timeFrozen) {
           this.stalledSince = 0;
           return;
         }
@@ -738,7 +778,6 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
           this.stalledSince = now;
           return;
         }
-        const isStrict = this.status.activeStage === "stage-3-strict";
         const stallThresholdMs = isStrict ? 1e3 : 1500;
         const nudgeCooldownMs = isStrict ? 2200 : 3500;
         if (now - this.stalledSince <= stallThresholdMs || now - this.lastNudgeAt < nudgeCooldownMs) {
@@ -789,19 +828,34 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
       }
       return false;
     }
-    #triggerStrictEntryRecovery() {
+    #triggerStrictEntryRecovery({ delayMs = 0 } = {}) {
       if (typeof document === "undefined") return;
-      const now = Date.now();
-      if (now - this.lastEntryRecoveryAt < 2e3 || now - this.lastNudgeAt < 2200) return;
-      const video = document.querySelector("video");
-      if (!video || video.paused || video.error) return;
-      this.lastEntryRecoveryAt = now;
-      if (this.#nudgeVideoToLiveBuffer(video)) {
-        this.lastNudgeAt = now;
-        video.play().catch(() => {
-        });
-        this.logger.debug("Engine", "Triggered fast strict-entry buffer recovery");
+      const runRecovery = () => {
+        const now = Date.now();
+        if (now - this.lastEntryRecoveryAt < 2e3 || now - this.lastNudgeAt < 2200) return;
+        const video = document.querySelector("video");
+        if (!video || video.paused || video.error) return;
+        this.lastEntryRecoveryAt = now;
+        if (this.#nudgeVideoToLiveBuffer(video)) {
+          this.lastNudgeAt = now;
+          video.play().catch(() => {
+          });
+          this.logger.debug("Engine", "Triggered fast strict-entry buffer recovery");
+        }
+      };
+      if (delayMs > 0) {
+        if (this.entryRecoveryTimer !== null) {
+          clearTimeout(this.entryRecoveryTimer);
+        }
+        const scheduledEpoch = this.channelEpoch;
+        this.entryRecoveryTimer = setTimeout(() => {
+          this.entryRecoveryTimer = null;
+          if (scheduledEpoch !== this.channelEpoch) return;
+          runRecovery();
+        }, delayMs);
+        return;
       }
+      runRecovery();
     }
     /**
      * Stage 1: Attempts to fetch a clean master playlist from the configured backend proxy.
@@ -881,12 +935,18 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
           }
         }
         if (this.status.isAdActive) {
+          if (this.status.activeStage === "stage-3-strict" && this.lastLiveSegmentsBefore === 0) {
+            this.lastLiveSegmentsBefore = null;
+            this.#triggerStrictEntryRecovery({ delayMs: 250 });
+          }
           const withinHoldWindow = Date.now() - this.lastAdSignalAt < AD_HOLD_WINDOW_MS;
           if (!withinHoldWindow) {
             this.#clearHoldTimer();
             const liveResumedAfterMs = this.adBreakStartedAt > 0 ? Date.now() - this.adBreakStartedAt : 0;
             this.adBreakStartedAt = 0;
             this.firstLiveDuringAdAt = 0;
+            this.lastLiveSegmentsBefore = null;
+            this.#clearZeroLiveFallback("ad break ended");
             this.logger.debug("Engine", "Ad break ended, live stream resumed", {
               channel,
               liveResumedAfterMs,
@@ -929,13 +989,43 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
           }).manifest;
         }
       }
-      const useMuteKeep = !backupResult && cfg.noBackupMode === "mute-keep";
-      const effectiveStrict = useMuteKeep ? false : cfg.strictMode;
-      const rewritten = rewriteMediaPlaylist(manifest, {
+      const preliminaryMuteKeep = !backupResult && (cfg.noBackupMode === "mute-keep" || this.zeroLiveFallbackActive);
+      let rewritten = rewriteMediaPlaylist(manifest, {
         backupManifest: backupResult?.manifest ?? null,
-        strictMode: effectiveStrict,
+        strictMode: preliminaryMuteKeep ? false : cfg.strictMode,
         fallbackSegment
       });
+      if (!backupResult && cfg.noBackupMode === "strict" && cfg.strictMode) {
+        if (rewritten.stats.liveSegmentsBefore === 0) {
+          if (this.zeroLiveSince === 0) {
+            this.zeroLiveSince = Date.now();
+          } else if (!this.zeroLiveFallbackActive && Date.now() - this.zeroLiveSince >= ZERO_LIVE_FALLBACK_THRESHOLD_MS) {
+            this.zeroLiveFallbackActive = true;
+            this.logger.info("Engine", "Zero-live-segment fallback activated (mute-keep)", {
+              channel,
+              zeroLiveDurationMs: Date.now() - this.zeroLiveSince
+            });
+            rewritten = rewriteMediaPlaylist(manifest, {
+              backupManifest: null,
+              strictMode: false,
+              fallbackSegment
+            });
+          }
+        } else if (this.zeroLiveSince !== 0 || this.zeroLiveFallbackActive) {
+          const wasFallbackActive = this.zeroLiveFallbackActive;
+          this.#clearZeroLiveFallback("live segments resumed");
+          if (wasFallbackActive) {
+            rewritten = rewriteMediaPlaylist(manifest, {
+              backupManifest: null,
+              strictMode: cfg.strictMode,
+              fallbackSegment
+            });
+          }
+        }
+      } else if (this.zeroLiveSince !== 0 || this.zeroLiveFallbackActive) {
+        this.#clearZeroLiveFallback(backupResult ? "backup stream found" : "noBackupMode changed");
+      }
+      const useMuteKeep = !backupResult && (cfg.noBackupMode === "mute-keep" || this.zeroLiveFallbackActive);
       if (rewritten.stats.liveSegmentsBefore > 0 && this.firstLiveDuringAdAt === 0 && this.adBreakStartedAt > 0) {
         this.firstLiveDuringAdAt = Date.now();
         this.logger.debug("Engine", "First live segments appeared during ad break", {
@@ -956,10 +1046,15 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
         activeProfile: backupResult?.profileId ?? null,
         adsBlockedCount: this.status.adsBlockedCount + (isNewAdBreak ? 1 : 0)
       });
+      if (this.zeroLiveFallbackActive) {
+        this.#syncAutoMute(true);
+      }
       const withinSwitchWindow = !this.channelEntryRecovered && this.channelSwitchedAt > 0 && Date.now() - this.channelSwitchedAt <= 4e3;
-      if (stage === "stage-3-strict" && rewritten.stats.strippedCount > 0 && (isNewAdBreak || withinSwitchWindow)) {
+      const liveTransitionedFromZero = this.lastLiveSegmentsBefore === 0 && rewritten.stats.liveSegmentsBefore >= 1;
+      this.lastLiveSegmentsBefore = rewritten.stats.liveSegmentsBefore;
+      if (stage === "stage-3-strict" && (liveTransitionedFromZero || rewritten.stats.strippedCount > 0 && (isNewAdBreak || withinSwitchWindow))) {
         this.channelEntryRecovered = true;
-        this.#triggerStrictEntryRecovery();
+        this.#triggerStrictEntryRecovery({ delayMs: liveTransitionedFromZero ? 250 : 0 });
       }
       if (isNewAdBreak || stageChanged) {
         this.logger.info("Engine", `Ad break active (${stage})`, rewritten.stats);
@@ -1393,6 +1488,147 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
     }
   };
 
+  // src/core/firefoxfix.js
+  var BLOB_REVOKE_DELAY_MS = 1e4;
+  function isFirefoxEnvironment() {
+    if (typeof exportFunction === "function") {
+      return true;
+    }
+    if (typeof navigator === "undefined") {
+      return false;
+    }
+    const ua = navigator.userAgent || "";
+    return /Firefox\/\d+/i.test(ua) || /Gecko\/\d+/i.test(ua);
+  }
+  function exportToPage(fn, target, defineAs) {
+    if (!target || typeof fn !== "function") return fn;
+    if (typeof exportFunction === "function") {
+      try {
+        return defineAs ? exportFunction(fn, target, { defineAs }) : exportFunction(fn, target);
+      } catch {
+      }
+    }
+    if (defineAs) {
+      target[defineAs] = fn;
+    }
+    return fn;
+  }
+  function toPagePromise(pageWindow2, promiseLike) {
+    const PagePromise = pageWindow2?.Promise || Promise;
+    if (promiseLike instanceof PagePromise) {
+      return promiseLike;
+    }
+    return new PagePromise((resolve, reject) => {
+      Promise.resolve(promiseLike).then(resolve, reject);
+    });
+  }
+  function toPageResponse(pageWindow2, response) {
+    const PageResponse = pageWindow2?.Response;
+    if (!PageResponse || !response || response instanceof PageResponse) {
+      return response;
+    }
+    try {
+      return response.text().then(
+        (bodyText) => new PageResponse(bodyText, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers
+        })
+      );
+    } catch {
+      return response;
+    }
+  }
+  function createFirefoxSafeWorkerProxy(OriginalWorker, wrapWorkerScript, logger2) {
+    const pageWindow2 = typeof unsafeWindow !== "undefined" ? unsafeWindow : globalThis;
+    const PageBlob = pageWindow2?.Blob || Blob;
+    const PageURL = pageWindow2?.URL || URL;
+    function FirefoxSafeWorker(scriptURL, options) {
+      const urlString = scriptURL instanceof URL ? scriptURL.href : String(scriptURL);
+      if (options?.type === "module") {
+        return new OriginalWorker(scriptURL, options);
+      }
+      let worker = null;
+      let wrapperUrl = null;
+      try {
+        const wrapped = wrapWorkerScript(urlString, options);
+        if (!wrapped || typeof wrapped.bootstrapCode !== "string") {
+          return new OriginalWorker(scriptURL, options);
+        }
+        const blob = new PageBlob([wrapped.bootstrapCode], {
+          type: "application/javascript"
+        });
+        wrapperUrl = PageURL.createObjectURL(blob);
+        worker = new OriginalWorker(wrapperUrl, options);
+        setTimeout(() => {
+          try {
+            PageURL.revokeObjectURL(wrapperUrl);
+          } catch {
+          }
+        }, BLOB_REVOKE_DELAY_MS);
+        worker.addEventListener(
+          "error",
+          (event) => {
+            logger2?.warn?.(
+              "FirefoxFix",
+              `Wrapped Worker runtime error (${urlString.startsWith("blob:") ? "blob:" : "url"}): ${event?.message || "unknown"}`
+            );
+          },
+          { once: true }
+        );
+        wrapped.onWorkerCreated?.(worker);
+        return worker;
+      } catch (err) {
+        if (wrapperUrl) {
+          try {
+            PageURL.revokeObjectURL(wrapperUrl);
+          } catch {
+          }
+        }
+        logger2?.warn?.(
+          "FirefoxFix",
+          `blob: Worker wrap failed, falling back to native Worker: ${err?.message || err}`
+        );
+        return new OriginalWorker(scriptURL, options);
+      }
+    }
+    try {
+      FirefoxSafeWorker.prototype = OriginalWorker.prototype;
+    } catch {
+    }
+    return exportToPage(FirefoxSafeWorker, pageWindow2, "Worker");
+  }
+  function installMainThreadFallbackHooks({ pageWindow: pageWindow2, hookedFetch, installXhr, logger: logger2 }) {
+    try {
+      const wrappedFetch = function firefoxSafeFetch(input, init) {
+        const resultPromise = Promise.resolve(hookedFetch(input, init)).then(
+          (res) => toPageResponse(pageWindow2, res)
+        );
+        return toPagePromise(pageWindow2, resultPromise);
+      };
+      exportToPage(wrappedFetch, pageWindow2, "fetch");
+    } catch (err) {
+      logger2?.warn?.("FirefoxFix", `Main-thread fetch fallback hook failed: ${err?.message || err}`);
+    }
+    try {
+      installXhr();
+      const xhrProto = pageWindow2?.XMLHttpRequest?.prototype;
+      if (xhrProto && typeof exportFunction === "function") {
+        if (typeof xhrProto.open === "function") {
+          exportToPage(xhrProto.open, xhrProto, "open");
+        }
+        if (typeof xhrProto.send === "function") {
+          exportToPage(xhrProto.send, xhrProto, "send");
+        }
+        if (typeof xhrProto.abort === "function") {
+          exportToPage(xhrProto.abort, xhrProto, "abort");
+        }
+      }
+    } catch (err) {
+      logger2?.warn?.("FirefoxFix", `Main-thread XHR fallback hook failed: ${err?.message || err}`);
+    }
+  }
+
   // src/core/hooks.js
   var WORKER_MSG_TYPE = "__TWITCH_ADBLOCK_PROCESS_M3U8__";
   var WORKER_RES_TYPE = "__TWITCH_ADBLOCK_M3U8_RESULT__";
@@ -1742,10 +1978,42 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
       xhr.dispatchEvent(new ProgressEvent("loadend", progressInit));
     });
   }
+  function attachWorkerMessageBridge(worker, { configStore: configStore2, engine: engine2, logger: logger2 }) {
+    worker.addEventListener("message", async (event) => {
+      const data = event.data;
+      if (!data || data.type !== WORKER_MSG_TYPE) return;
+      event.stopImmediatePropagation();
+      let resultText = data.text;
+      try {
+        if (data.kind === "master-proxy") {
+          resultText = await engine2.tryFetchMasterViaProxy(data.url);
+        } else if (data.kind === "master") {
+          resultText = engine2.processMasterPlaylist(data.url, data.text);
+        } else if (data.kind === "media") {
+          resultText = await engine2.processMediaPlaylist(data.url, data.text);
+        }
+      } catch (err) {
+        logger2.warn("Hooks", `Worker playlist processing error: ${err.message}`);
+        const cfg = configStore2.get();
+        if (cfg.enabled && data.kind === "media" && hasAdMarkers(data.text)) {
+          resultText = rewriteMediaPlaylist(data.text, { strictMode: cfg.strictMode }).manifest;
+        }
+      }
+      try {
+        worker.postMessage({
+          type: WORKER_RES_TYPE,
+          id: data.id,
+          text: resultText
+        });
+      } catch {
+      }
+    });
+  }
   function installHooks({ pageWindow: pageWindow2, configStore: configStore2, engine: engine2, logger: logger2 }) {
     const nativeFetch2 = pageWindow2.fetch.bind(pageWindow2);
     const NativeWorker = pageWindow2.Worker;
-    pageWindow2.fetch = async function hookedFetch(input, init) {
+    const firefoxMode = isFirefoxEnvironment();
+    const hookedFetch = async function hookedFetch2(input, init) {
       const cfg = configStore2.get();
       if (!cfg.enabled) {
         return nativeFetch2(input, init);
@@ -1786,58 +2054,54 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
       }
       return nativeFetch2(input, init);
     };
-    installXhrHook({ pageWindow: pageWindow2, nativeFetch: nativeFetch2, configStore: configStore2, engine: engine2, logger: logger2 });
+    if (firefoxMode) {
+      installMainThreadFallbackHooks({
+        pageWindow: pageWindow2,
+        hookedFetch,
+        installXhr: () => installXhrHook({ pageWindow: pageWindow2, nativeFetch: nativeFetch2, configStore: configStore2, engine: engine2, logger: logger2 }),
+        logger: logger2
+      });
+    } else {
+      pageWindow2.fetch = hookedFetch;
+      installXhrHook({ pageWindow: pageWindow2, nativeFetch: nativeFetch2, configStore: configStore2, engine: engine2, logger: logger2 });
+    }
     if (typeof NativeWorker === "function") {
-      pageWindow2.Worker = function HookedWorker(scriptURL, options) {
-        const urlString = scriptURL instanceof URL ? scriptURL.href : String(scriptURL);
-        if (options?.type === "module") {
-          return new NativeWorker(scriptURL, options);
-        }
-        let worker;
-        try {
-          const absoluteUrl = new URL(urlString, pageWindow2.location.href).href;
-          const blob = new Blob([buildWorkerBootstrap(absoluteUrl)], {
-            type: "application/javascript"
-          });
-          const wrapperUrl = URL.createObjectURL(blob);
-          worker = new NativeWorker(wrapperUrl, options);
-          URL.revokeObjectURL(wrapperUrl);
-        } catch (err) {
-          logger2.warn("Hooks", `Worker wrap failed, falling back to native Worker: ${err.message}`);
-          return new NativeWorker(scriptURL, options);
-        }
-        worker.addEventListener("message", async (event) => {
-          const data = event.data;
-          if (!data || data.type !== WORKER_MSG_TYPE) return;
-          event.stopImmediatePropagation();
-          let resultText = data.text;
-          try {
-            if (data.kind === "master-proxy") {
-              resultText = await engine2.tryFetchMasterViaProxy(data.url);
-            } else if (data.kind === "master") {
-              resultText = engine2.processMasterPlaylist(data.url, data.text);
-            } else if (data.kind === "media") {
-              resultText = await engine2.processMediaPlaylist(data.url, data.text);
-            }
-          } catch (err) {
-            logger2.warn("Hooks", `Worker playlist processing error: ${err.message}`);
-            const cfg = configStore2.get();
-            if (cfg.enabled && data.kind === "media" && hasAdMarkers(data.text)) {
-              resultText = rewriteMediaPlaylist(data.text, { strictMode: cfg.strictMode }).manifest;
-            }
+      if (firefoxMode) {
+        createFirefoxSafeWorkerProxy(
+          NativeWorker,
+          (urlString) => {
+            const absoluteUrl = new URL(urlString, pageWindow2.location.href).href;
+            return {
+              bootstrapCode: buildWorkerBootstrap(absoluteUrl),
+              onWorkerCreated: (worker) => attachWorkerMessageBridge(worker, { configStore: configStore2, engine: engine2, logger: logger2 })
+            };
+          },
+          logger2
+        );
+      } else {
+        pageWindow2.Worker = function HookedWorker(scriptURL, options) {
+          const urlString = scriptURL instanceof URL ? scriptURL.href : String(scriptURL);
+          if (options?.type === "module") {
+            return new NativeWorker(scriptURL, options);
           }
+          let worker;
           try {
-            worker.postMessage({
-              type: WORKER_RES_TYPE,
-              id: data.id,
-              text: resultText
+            const absoluteUrl = new URL(urlString, pageWindow2.location.href).href;
+            const blob = new Blob([buildWorkerBootstrap(absoluteUrl)], {
+              type: "application/javascript"
             });
-          } catch {
+            const wrapperUrl = URL.createObjectURL(blob);
+            worker = new NativeWorker(wrapperUrl, options);
+            URL.revokeObjectURL(wrapperUrl);
+          } catch (err) {
+            logger2.warn("Hooks", `Worker wrap failed, falling back to native Worker: ${err.message}`);
+            return new NativeWorker(scriptURL, options);
           }
-        });
-        return worker;
-      };
-      pageWindow2.Worker.prototype = NativeWorker.prototype;
+          attachWorkerMessageBridge(worker, { configStore: configStore2, engine: engine2, logger: logger2 });
+          return worker;
+        };
+        pageWindow2.Worker.prototype = NativeWorker.prototype;
+      }
     }
     logger2.info("Hooks", "Installed fetch, XHR, and Worker hooks");
   }
@@ -3438,7 +3702,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
   }
   function getBridgeState() {
     return {
-      version: "2.0.1",
+      version: "2.0.2",
       config: configStore.get(),
       status: engine.getStatus()
     };
@@ -3446,7 +3710,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
   configStore.subscribe(notifyBridge);
   engine.subscribeStatus(notifyBridge);
   pageWindow.__TWITCH_ADBLOCK__ = Object.freeze({
-    version: "2.0.1",
+    version: "2.0.2",
     getState: getBridgeState,
     updateConfig: (patch) => configStore.update(patch),
     resetConfig: () => configStore.reset(),
@@ -3459,5 +3723,5 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
     clearLogs: () => logger.clear()
   });
   mountLiquidGlassUI(pageWindow.__TWITCH_ADBLOCK__);
-  logger.info("Core", "Twitch Adblock v2.0.1 core and UI initialized");
+  logger.info("Core", "Twitch Adblock v2.0.2 core and UI initialized");
 })();
