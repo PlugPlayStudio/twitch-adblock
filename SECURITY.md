@@ -2,11 +2,11 @@
 
 ## 📦 Supported Versions
 
-Only the **latest release** of **Twitch Adblock** (`v2.0.1`+) by **Plug&Play Studio** is actively maintained and supported with bug fixes and security updates. Older `1.x` releases are deprecated and superseded.
+Only the **latest release** of **Twitch Adblock** (`v2.0.2`+) by **Plug&Play Studio** is actively maintained and supported with bug fixes and security updates. Older `1.x` releases are deprecated and superseded.
 
 | Version | Status | Notes |
 | :--- | :--- | :--- |
-| `v2.0.1` (Latest) | ✅ Supported | Actively maintained with bug fixes and security patches |
+| `v2.0.2` (Latest) | ✅ Supported | Actively maintained with bug fixes and security patches |
 | `< 2.0.1` (Legacy) | ❌ Unsupported | Automatically superseded via Tampermonkey / Violentmonkey updates |
 
 ## 🖥️ Supported Platforms & Devices
