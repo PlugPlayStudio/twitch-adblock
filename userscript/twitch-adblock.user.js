@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitch Adblock
 // @namespace    https://github.com/PlugPlayStudio/twitch-adblock
-// @version      2.0.0
+// @version      2.0.1
 // @description  Blocks Twitch pre-roll and mid-roll ads via optional manifest proxy, local multi-profile waterfall, strict segment filtering, and quality forcelock.
 // @author       PlugPlayStudio
 // @match        *://*.twitch.tv/*
@@ -1975,8 +1975,9 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
   .ta-panel {
     pointer-events: auto;
     width: 368px;
-    max-width: calc(100vw - 24px);
-    max-height: calc(100vh - 88px);
+    max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-height: calc(100svh - 88px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 88px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     display: flex;
     flex-direction: column;
     border-radius: 24px;
@@ -2072,7 +2073,11 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
 
   .ta-scroll {
     padding: 12px 14px 16px;
+    min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -2091,6 +2096,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
 
   /* Grouped iOS Inset Card */
   .ta-card {
+    flex-shrink: 0;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(15, 20, 28, 0.14));
     border: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow:
@@ -2101,6 +2107,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
   }
 
   .ta-section-label {
+    flex-shrink: 0;
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
@@ -2510,32 +2517,39 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
 
   @media (max-width: 1024px) {
     .ta-root {
-      right: 16px;
-      bottom: 16px;
+      right: max(16px, env(safe-area-inset-right, 0px));
+      bottom: max(16px, env(safe-area-inset-bottom, 0px));
     }
 
     .ta-panel {
-      width: min(368px, calc(100vw - 32px));
-      max-height: calc(100vh - 84px);
+      width: min(368px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+      max-height: calc(100svh - 84px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      max-height: calc(100dvh - 84px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     }
   }
 
   @media (max-width: 640px) {
     .ta-root {
-      right: 12px;
-      bottom: 12px;
-      max-width: calc(100vw - 24px);
+      right: max(12px, env(safe-area-inset-right, 0px));
+      bottom: max(12px, env(safe-area-inset-bottom, 0px));
+      max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
     }
 
     .ta-panel {
-      width: calc(100vw - 24px);
+      width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
       max-width: none;
-      max-height: calc(100dvh - 76px);
+      max-height: calc(100svh - 76px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
       border-radius: 20px;
     }
 
     .ta-header {
       padding: 14px 16px 10px;
+    }
+
+    .ta-close-btn {
+      width: 32px;
+      height: 32px;
     }
 
     .ta-scroll {
@@ -2547,8 +2561,20 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
       padding: 10px 12px;
     }
 
+    .ta-quality-pill {
+      height: 34px;
+    }
+
+    .ta-seg-btn {
+      height: 32px;
+    }
+
+    .ta-btn {
+      height: 38px;
+    }
+
     .ta-toast {
-      max-width: calc(100vw - 24px);
+      max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
       overflow: hidden;
       text-overflow: ellipsis;
       font-size: 12px;
@@ -2749,6 +2775,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
         const clamped = this.#clampPillPosition(pillRight, pillBottom);
         this.refs.root.style.right = `${clamped.right}px`;
         this.refs.root.style.bottom = `${clamped.bottom}px`;
+        this.#updatePanelMaxHeight(clamped.bottom);
       };
       this.onKeyDown = (event) => {
         if (event.key === "Escape" && this.isOpen) {
@@ -2790,6 +2817,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
           document.removeEventListener("fullscreenchange", this.onFullscreenChange);
           document.removeEventListener("webkitfullscreenchange", this.onFullscreenChange);
           window.removeEventListener("resize", this.onResize);
+          window.visualViewport?.removeEventListener("resize", this.onResize);
           this.globalListenersBound = false;
         }
       }
@@ -2849,15 +2877,30 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
       document.addEventListener("fullscreenchange", this.onFullscreenChange);
       document.addEventListener("webkitfullscreenchange", this.onFullscreenChange);
       window.addEventListener("resize", this.onResize);
+      window.visualViewport?.addEventListener("resize", this.onResize);
       this.globalListenersBound = true;
     }
+    #getViewportSize() {
+      const vv = window.visualViewport;
+      return {
+        width: vv?.width || window.innerWidth,
+        height: vv?.height || window.innerHeight
+      };
+    }
     #clampPillPosition(right, bottom) {
-      const maxRight = Math.max(12, window.innerWidth - 140);
-      const maxBottom = Math.max(12, window.innerHeight - 60);
+      const { width, height } = this.#getViewportSize();
+      const maxRight = Math.max(12, width - 140);
+      const maxBottom = Math.max(12, height - 60);
       return {
         right: Math.min(Math.max(12, Math.round(right)), maxRight),
         bottom: Math.min(Math.max(12, Math.round(bottom)), maxBottom)
       };
+    }
+    #updatePanelMaxHeight(bottomOffset) {
+      if (!this.refs.panel) return;
+      const { height } = this.#getViewportSize();
+      const maxHeight = Math.max(120, Math.floor(height - bottomOffset - 68));
+      this.refs.panel.style.maxHeight = `${maxHeight}px`;
     }
     /**
      * Anchors the live ad-status toast inside the upper-left corner of the active <video>
@@ -3240,6 +3283,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
         currentBottom = clamped.bottom;
         root.style.right = `${currentRight}px`;
         root.style.bottom = `${currentBottom}px`;
+        this.#updatePanelMaxHeight(currentBottom);
       });
       const endDrag = (event) => {
         if (!this.isDragging) return;
@@ -3330,6 +3374,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
         const clamped = this.#clampPillPosition(config.pillRight, config.pillBottom);
         this.refs.root.style.right = `${clamped.right}px`;
         this.refs.root.style.bottom = `${clamped.bottom}px`;
+        this.#updatePanelMaxHeight(clamped.bottom);
       }
       const isAdActive = Boolean(status.isAdActive);
       if (isAdActive) {
@@ -3393,7 +3438,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
   }
   function getBridgeState() {
     return {
-      version: "2.0.0",
+      version: "2.0.1",
       config: configStore.get(),
       status: engine.getStatus()
     };
@@ -3401,7 +3446,7 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
   configStore.subscribe(notifyBridge);
   engine.subscribeStatus(notifyBridge);
   pageWindow.__TWITCH_ADBLOCK__ = Object.freeze({
-    version: "2.0.0",
+    version: "2.0.1",
     getState: getBridgeState,
     updateConfig: (patch) => configStore.update(patch),
     resetConfig: () => configStore.reset(),
@@ -3414,5 +3459,5 @@ query PlaybackAccessToken_Template($login: String!, $isLive: Boolean!, $playerTy
     clearLogs: () => logger.clear()
   });
   mountLiquidGlassUI(pageWindow.__TWITCH_ADBLOCK__);
-  logger.info("Core", "Twitch Adblock v2.0.0 core and UI initialized");
+  logger.info("Core", "Twitch Adblock v2.0.1 core and UI initialized");
 })();

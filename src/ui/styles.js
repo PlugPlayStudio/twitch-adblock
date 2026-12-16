@@ -131,8 +131,9 @@ export const LIQUID_GLASS_STYLES = `
   .ta-panel {
     pointer-events: auto;
     width: 368px;
-    max-width: calc(100vw - 24px);
-    max-height: calc(100vh - 88px);
+    max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-height: calc(100svh - 88px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 88px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     display: flex;
     flex-direction: column;
     border-radius: 24px;
@@ -228,7 +229,11 @@ export const LIQUID_GLASS_STYLES = `
 
   .ta-scroll {
     padding: 12px 14px 16px;
+    min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -247,6 +252,7 @@ export const LIQUID_GLASS_STYLES = `
 
   /* Grouped iOS Inset Card */
   .ta-card {
+    flex-shrink: 0;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(15, 20, 28, 0.14));
     border: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow:
@@ -257,6 +263,7 @@ export const LIQUID_GLASS_STYLES = `
   }
 
   .ta-section-label {
+    flex-shrink: 0;
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
@@ -666,32 +673,39 @@ export const LIQUID_GLASS_STYLES = `
 
   @media (max-width: 1024px) {
     .ta-root {
-      right: 16px;
-      bottom: 16px;
+      right: max(16px, env(safe-area-inset-right, 0px));
+      bottom: max(16px, env(safe-area-inset-bottom, 0px));
     }
 
     .ta-panel {
-      width: min(368px, calc(100vw - 32px));
-      max-height: calc(100vh - 84px);
+      width: min(368px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+      max-height: calc(100svh - 84px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      max-height: calc(100dvh - 84px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     }
   }
 
   @media (max-width: 640px) {
     .ta-root {
-      right: 12px;
-      bottom: 12px;
-      max-width: calc(100vw - 24px);
+      right: max(12px, env(safe-area-inset-right, 0px));
+      bottom: max(12px, env(safe-area-inset-bottom, 0px));
+      max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
     }
 
     .ta-panel {
-      width: calc(100vw - 24px);
+      width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
       max-width: none;
-      max-height: calc(100dvh - 76px);
+      max-height: calc(100svh - 76px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
       border-radius: 20px;
     }
 
     .ta-header {
       padding: 14px 16px 10px;
+    }
+
+    .ta-close-btn {
+      width: 32px;
+      height: 32px;
     }
 
     .ta-scroll {
@@ -703,8 +717,20 @@ export const LIQUID_GLASS_STYLES = `
       padding: 10px 12px;
     }
 
+    .ta-quality-pill {
+      height: 34px;
+    }
+
+    .ta-seg-btn {
+      height: 32px;
+    }
+
+    .ta-btn {
+      height: 38px;
+    }
+
     .ta-toast {
-      max-width: calc(100vw - 24px);
+      max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
       overflow: hidden;
       text-overflow: ellipsis;
       font-size: 12px;

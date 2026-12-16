@@ -70,6 +70,7 @@ export class LiquidGlassUI {
       const clamped = this.#clampPillPosition(pillRight, pillBottom);
       this.refs.root.style.right = `${clamped.right}px`;
       this.refs.root.style.bottom = `${clamped.bottom}px`;
+      this.#updatePanelMaxHeight(clamped.bottom);
     };
     this.onKeyDown = (event) => {
       if (event.key === 'Escape' && this.isOpen) {
@@ -118,6 +119,7 @@ export class LiquidGlassUI {
         document.removeEventListener('fullscreenchange', this.onFullscreenChange);
         document.removeEventListener('webkitfullscreenchange', this.onFullscreenChange);
         window.removeEventListener('resize', this.onResize);
+        window.visualViewport?.removeEventListener('resize', this.onResize);
         this.globalListenersBound = false;
       }
     }
@@ -191,16 +193,34 @@ export class LiquidGlassUI {
     document.addEventListener('fullscreenchange', this.onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', this.onFullscreenChange);
     window.addEventListener('resize', this.onResize);
+    window.visualViewport?.addEventListener('resize', this.onResize);
     this.globalListenersBound = true;
   }
 
+  #getViewportSize() {
+    const vv = window.visualViewport;
+    return {
+      width: vv?.width || window.innerWidth,
+      height: vv?.height || window.innerHeight,
+    };
+  }
+
   #clampPillPosition(right, bottom) {
-    const maxRight = Math.max(12, window.innerWidth - 140);
-    const maxBottom = Math.max(12, window.innerHeight - 60);
+    const { width, height } = this.#getViewportSize();
+    const maxRight = Math.max(12, width - 140);
+    const maxBottom = Math.max(12, height - 60);
     return {
       right: Math.min(Math.max(12, Math.round(right)), maxRight),
       bottom: Math.min(Math.max(12, Math.round(bottom)), maxBottom),
     };
+  }
+
+  #updatePanelMaxHeight(bottomOffset) {
+    if (!this.refs.panel) return;
+    const { height } = this.#getViewportSize();
+    // Reserve pill height (40px) + root gap (12px) + safe top margin (16px).
+    const maxHeight = Math.max(120, Math.floor(height - bottomOffset - 68));
+    this.refs.panel.style.maxHeight = `${maxHeight}px`;
   }
 
   /**
@@ -636,6 +656,7 @@ export class LiquidGlassUI {
       currentBottom = clamped.bottom;
       root.style.right = `${currentRight}px`;
       root.style.bottom = `${currentBottom}px`;
+      this.#updatePanelMaxHeight(currentBottom);
     });
 
     const endDrag = (event) => {
@@ -748,6 +769,7 @@ export class LiquidGlassUI {
       const clamped = this.#clampPillPosition(config.pillRight, config.pillBottom);
       this.refs.root.style.right = `${clamped.right}px`;
       this.refs.root.style.bottom = `${clamped.bottom}px`;
+      this.#updatePanelMaxHeight(clamped.bottom);
     }
 
     // Live Ad-Blocking / Ad-Finished Toast Feedback
