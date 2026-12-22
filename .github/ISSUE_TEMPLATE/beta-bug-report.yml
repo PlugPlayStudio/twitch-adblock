@@ -1,0 +1,141 @@
+name: Diagnostic Beta Bug Report (v2.1.0-beta.1)
+description: Report ads, side-player issues, buffering, freezes, or delayed pauses using redacted Copy/Paste debug logs.
+title: "[Beta 2.1.0-beta.1] "
+labels: ["beta-diagnostics", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing **Twitch Adblock `2.1.0-beta.1` (Public Diagnostic Beta)**.
+        - **No automatic telemetry:** Logs are only shared when you paste them below.
+        - **Privacy check:** Please review copied debug logs before submitting and remove any personal info, OAuth tokens, API keys, cookies, or unredacted signed URLs.
+
+  - type: input
+    id: beta_version
+    attributes:
+      label: Beta Version
+      value: "2.1.0-beta.1"
+    validations:
+      required: true
+
+  - type: input
+    id: build_id
+    attributes:
+      label: Build ID
+      description: Copy from the Debug Log header (`Build-Kennung:` / `buildId`).
+      placeholder: "1a5198314bbbfc1b"
+    validations:
+      required: true
+
+  - type: input
+    id: os_device
+    attributes:
+      label: Operating System & Device
+      placeholder: "e.g. Windows 11 Desktop / Android 15 Phone / macOS 15"
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser & Version
+      placeholder: "e.g. Chrome 159 / Edge 159 / Firefox 162 / Quetta x.y"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: manager
+    attributes:
+      label: Userscript Manager
+      options:
+        - Tampermonkey
+        - Violentmonkey
+        - Other (specify in description)
+    validations:
+      required: true
+
+  - type: input
+    id: manager_version
+    attributes:
+      label: Userscript Manager Version
+      placeholder: "e.g. 5.3.x / 2.31.x"
+
+  - type: input
+    id: channel
+    attributes:
+      label: Twitch Channel
+      description: Channel name (or leave blank / anonymize if preferred).
+      placeholder: "e.g. gtimetv"
+
+  - type: input
+    id: timestamp
+    attributes:
+      label: Time of Occurrence
+      placeholder: "Date, time with timezone, or relative timestamp (e.g. 28s after ad end)"
+
+  - type: dropdown
+    id: ad_timing
+    attributes:
+      label: Ad Timing
+      options:
+        - Pre-Roll
+        - Mid-Roll
+        - After Page Refresh
+        - After Ad Break Ended (Delayed Pause / Freeze)
+        - Unclear / General UI or Playback Issue
+    validations:
+      required: true
+
+  - type: dropdown
+    id: reproducibility
+    attributes:
+      label: Reproducibility
+      options:
+        - Always
+        - Often
+        - Sporadically
+        - Once
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: symptoms
+    attributes:
+      label: Observed Symptoms
+      options:
+        - label: Pre-roll or mid-roll ad slipped through
+        - label: Commercial Break window shown
+        - label: Ad playing in the main player
+        - label: Ad playing in the small side player
+        - label: Main stream moved into the small side player
+        - label: Buffering / playback interruption
+        - label: Delayed automatic pause after ad end (~28.5 s)
+        - label: Repeated automatic pauses
+        - label: Stream froze / stopped advancing
+        - label: Original stream quality was not restored
+        - label: Incorrect status indicator (e.g. Idle / Live Playlist Restored while ad active)
+        - label: Mobile browser issue (e.g. Quetta)
+        - label: Update / installation / conflict warning
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Error Description
+      description: What happened, and what did you do right before it (e.g. refresh, tab switch, fullscreen, manual pause)?
+    validations:
+      required: true
+
+  - type: textarea
+    id: debug_logs
+    attributes:
+      label: Redacted Debug Logs (Copy Debug Logs)
+      description: Paste output from "Copy Debug Logs". Check for sensitive data before posting.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Optional Screenshot / Notes
+      description: You can drag & drop a screenshot here (crop out personal tabs/data first).
