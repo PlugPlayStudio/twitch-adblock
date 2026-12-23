@@ -1,0 +1,111 @@
+name: Bug Report (v2.1.0)
+description: Report ads, duplicate side players, overlays, buffering, freezes, Safe Mode, or counter issues with redacted Copy/Paste debug logs.
+title: "[v2.1.0] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue in **PlugPlayStudio – Twitch Adblock**.
+        - **No automatic telemetry:** Logs are only shared when you paste them below.
+        - **Privacy check:** Review copied debug logs before submitting and remove any personal info, tokens, cookies, API keys, or unredacted signed URLs.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      value: "2.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: build_id
+    attributes:
+      label: Build ID
+      description: Copy from the Debug Log header (`Build-Kennung:` / `buildId`).
+      placeholder: "79ad9c0f39927dc1"
+    validations:
+      required: true
+
+  - type: input
+    id: os_device
+    attributes:
+      label: Operating System & Device
+      placeholder: "e.g. Windows 11 Desktop / macOS 15 / Android 15 Tablet"
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser & Version
+      placeholder: "e.g. Chrome 159 / Edge 159 / Firefox 162 / Brave / Quetta"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: manager
+    attributes:
+      label: Userscript Manager
+      options:
+        - Violentmonkey
+        - Tampermonkey
+        - Other (specify below)
+    validations:
+      required: true
+
+  - type: input
+    id: manager_version
+    attributes:
+      label: Userscript Manager Version
+      placeholder: "e.g. 2.50.0 / 5.6.x"
+
+  - type: input
+    id: channel
+    attributes:
+      label: Twitch Channel
+      description: Optional — leave blank if you prefer not to share.
+      placeholder: "e.g. channelname"
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Issue Category
+      options:
+        - Pre-roll or mid-roll ad slipped through
+        - Duplicate stream / Picture-by-Picture side player
+        - Ad overlay or click-through link
+        - Ad counter / multi-tab sync
+        - Buffering / black screen / freeze
+        - Unexpected pause after ad
+        - Safe Mode / recovery issue
+        - QualityLock issue
+        - UI / layout issue
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce
+      placeholder: Describe what you saw, expected behavior, and active settings (Strict Filter, QualityLock, Manifest Proxy).
+    validations:
+      required: true
+
+  - type: textarea
+    id: debug_logs
+    attributes:
+      label: Redacted Debug Logs
+      description: Enable Debug Logging, click Copy Debug Logs, check for sensitive info, and paste below.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-Submission Checks
+      options:
+        - label: Only one copy of Twitch Adblock is enabled (no simultaneous Stable + Beta).
+          required: true
+        - label: I checked my pasted logs and removed any personal data, tokens, or API keys.
+          required: true

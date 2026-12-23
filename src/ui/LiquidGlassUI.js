@@ -1,6 +1,10 @@
-import { LIQUID_GLASS_STYLES, PAGE_COSMETIC_STYLES } from './styles.js';
+import { LIQUID_GLASS_STYLES } from './styles.js';
+import { redactString } from '../core/logger.js';
+import { DEFAULT_ACCENT_HEX, applyThemeTokens } from './theme.js';
+import { createColorPicker } from './colorPicker.js';
 import {
   ICONS,
+  createExtensionSlot,
   createIcon,
   createInputRow,
   createSectionLabel,
@@ -9,20 +13,23 @@ import {
 } from './components.js';
 
 const HOST_ID = 'twitch-adblock-ui-host';
-const COSMETIC_STYLE_ID = 'twitch-adblock-cosmetic-css';
 const QUALITY_OPTIONS = ['chunked', '1080p60', '720p60', '480p30', '160p30', 'auto'];
 
-function formatStageLabel(activeStage) {
+function formatStageLabel(activeStage, interceptionMode) {
   switch (activeStage) {
     case 'stage-1-proxy':
       return 'Proxy Active';
-    case 'stage-2-waterfall':
-      return 'Waterfall';
+    case 'stage-2-clean-master':
+      return 'Clean Candidate';
     case 'stage-3-strict':
       return 'Strict Filter';
-    case 'stage-3-muted':
-      return 'Muted Fallback';
+    case 'ad-blocking-gap':
+      return 'Ad Slot Gap';
+    case 'safe-fallback':
+      return 'Safe Fallback';
     default:
+      if (interceptionMode === 'restricted-main-thread-only') return 'Restricted';
+      if (interceptionMode === 'unavailable') return 'Unavailable';
       return 'Idle';
   }
 }
@@ -74,14 +81,19 @@ export class LiquidGlassUI {
     };
     this.onKeyDown = (event) => {
       if (event.key === 'Escape' && this.isOpen) {
+        if (this.refs.colorPicker?.isOpen?.()) {
+          this.refs.colorPicker.setOpen(false);
+          this.refs.colorPicker.triggerBtn?.focus?.();
+          return;
+        }
         this.#setOpen(false);
+        this.refs.pill?.focus?.();
       }
     };
   }
 
   mount() {
     if (typeof document === 'undefined') return;
-    this.#ensureCosmeticStyles();
 
     const attach = () => {
       this.pendingDomAttach = null;
@@ -140,18 +152,6 @@ export class LiquidGlassUI {
       this.shadow = null;
       this.refs = {};
     }
-
-    if (removeHost && typeof document !== 'undefined') {
-      document.getElementById(COSMETIC_STYLE_ID)?.remove();
-    }
-  }
-
-  #ensureCosmeticStyles() {
-    if (document.getElementById(COSMETIC_STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = COSMETIC_STYLE_ID;
-    style.textContent = PAGE_COSMETIC_STYLES;
-    (document.head || document.documentElement)?.appendChild(style);
   }
 
   #getMountContainer() {
@@ -316,10 +316,45 @@ export class LiquidGlassUI {
       { className: 'ta-header' },
       el(
         'div',
-        { className: 'ta-title-wrap' },
-        createIcon(ICONS.shield, { size: 17 }),
-        el('span', { className: 'ta-title' }, 'Twitch Adblock'),
-        el('span', { className: 'ta-version-pill' }, `v${this.bridge.version}`)
+        { className: 'ta-brand' },
+        el('div', { className: 'ta-brand-mark' }, createIcon(ICONS.shieldCheck, { size: 16 })),
+        el(
+          'div',
+          { className: 'ta-title-group' },
+          el(
+            'div',
+            { className: 'ta-title-line' },
+            el('span', { className: 'ta-title' }, 'Twitch Adblock'),
+            el('span', { className: 'ta-version-pill' }, `v${this.bridge.version}`)
+          ),
+          el(
+            'span',
+            { className: 'ta-subtitle' },
+            'PlugPlayStudio · ',
+            el(
+              'a',
+              {
+                className: 'ta-support-link',
+                href: 'https://buymeacoffee.com/giginotv',
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                dataset: { taSafeLink: '1' },
+                'aria-label': 'Buy Me a Coffee – Support PlugPlayStudio',
+              },
+              createIcon(
+                [
+                  'M17 8h1a4 4 0 0 1 0 8h-1',
+                  'M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z',
+                  'M6 2v2',
+                  'M10 2v2',
+                  'M14 2v2',
+                ],
+                { size: 11, className: 'ta-support-icon' }
+              ),
+              'Buy Me a Coffee'
+            )
+          )
+        )
       ),
       closeBtn
     );
@@ -332,6 +367,7 @@ export class LiquidGlassUI {
     const adDot = el('span', { className: 'ta-badge-dot' });
     const adValue = el('span', {}, 'Live Clean');
     const blockedValue = el('span', {}, '0');
+    const sessionBlockedValue = el('span', { style: 'opacity:0.65;font-size:11px;margin-left:5px;' }, '· 0 sess.');
 
     const telemetryCard = el(
       'div',
@@ -361,7 +397,7 @@ export class LiquidGlassUI {
           'div',
           { className: 'ta-metric' },
           el('span', { className: 'ta-metric-label' }, 'Ads Blocked'),
-          el('div', { className: 'ta-metric-value' }, blockedValue)
+          el('div', { className: 'ta-metric-value' }, blockedValue, sessionBlockedValue)
         )
       )
     );
@@ -449,40 +485,9 @@ export class LiquidGlassUI {
     const strictModeToggle = createToggleRow({
       id: 'ta-strict-mode',
       title: 'Strict Segment Filter',
-      subtitle: 'Strip unswapped ad segments & tracking',
+      subtitle: 'Strip safe leading/trailing ad segments & tracking',
       checked: initial.config.strictMode,
       onChange: (val) => this.bridge.updateConfig({ strictMode: val }),
-    });
-
-    const noBackupButtons = [
-      { value: 'strict', label: 'Strict Strip' },
-      { value: 'mute-keep', label: 'Mute & Keep' },
-    ].map(({ value, label }) =>
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'ta-seg-btn',
-          dataset: { mode: value },
-          onClick: () => this.bridge.updateConfig({ noBackupMode: value }),
-        },
-        label
-      )
-    );
-
-    const noBackupRow = el(
-      'div',
-      { className: 'ta-field-row' },
-      el('span', { className: 'ta-field-label' }, 'No-Backup Fallback'),
-      el('div', { className: 'ta-segmented' }, ...noBackupButtons)
-    );
-
-    const autoMuteToggle = createToggleRow({
-      id: 'ta-auto-mute',
-      title: 'Auto-Mute During Ads',
-      subtitle: 'Silence player audio during active ad breaks',
-      checked: initial.config.autoMuteAds,
-      onChange: (val) => this.bridge.updateConfig({ autoMuteAds: val }),
     });
 
     const playbackCard = el(
@@ -491,9 +496,7 @@ export class LiquidGlassUI {
       qualityLockToggle.row,
       qualityRow,
       allow2kToggle.row,
-      strictModeToggle.row,
-      noBackupRow,
-      autoMuteToggle.row
+      strictModeToggle.row
     );
 
     // Diagnostics & Reset Card
@@ -513,7 +516,7 @@ export class LiquidGlassUI {
         onClick: () => this.#copyLogs(),
       },
       createIcon(ICONS.copy, { size: 13 }),
-      el('span', {}, 'Copy Debug Logs')
+      el('span', {}, 'Debug-Logs kopieren')
     );
 
     const clearLogsBtn = el(
@@ -545,6 +548,54 @@ export class LiquidGlassUI {
       el('div', { className: 'ta-actions' }, copyLogsBtn, clearLogsBtn, resetBtn)
     );
 
+    // Appearance & Personalization Card (Accent Color Picker closed by default)
+    const colorPicker = createColorPicker({
+      initialColor: initial.config.accentColor || DEFAULT_ACCENT_HEX,
+      onPreview: (hex) => applyThemeTokens(this.host, {
+        accentColor: hex,
+        performanceMode: this.bridge.getState().config.performanceMode,
+        reducedMotion: this.bridge.getState().config.reducedMotion,
+      }),
+      onSave: (hex) => this.bridge.updateConfig({ accentColor: hex }),
+      onCancel: (savedHex) => applyThemeTokens(this.host, {
+        accentColor: savedHex,
+        performanceMode: this.bridge.getState().config.performanceMode,
+        reducedMotion: this.bridge.getState().config.reducedMotion,
+      }),
+      onReset: (defaultHex) => this.bridge.updateConfig({ accentColor: defaultHex }),
+    });
+
+    const performanceModeToggle = createToggleRow({
+      id: 'ta-performance-mode',
+      title: 'Performance Mode',
+      subtitle: 'Disable blur effects for lower GPU usage',
+      checked: initial.config.performanceMode,
+      onChange: (val) => this.bridge.updateConfig({ performanceMode: val }),
+    });
+
+    const reducedMotionToggle = createToggleRow({
+      id: 'ta-reduced-motion',
+      title: 'Reduced Motion',
+      subtitle: 'Disable UI transitions and spring animations',
+      checked: initial.config.reducedMotion,
+      onChange: (val) => this.bridge.updateConfig({ reducedMotion: val }),
+    });
+
+    const appearanceCard = el(
+      'div',
+      { className: 'ta-card' },
+      colorPicker.root,
+      performanceModeToggle.row,
+      reducedMotionToggle.row
+    );
+
+    // Modular Extension Slots prepared for Phase 07–09 (hidden while empty; no fake controls)
+    const extensionSlots = {
+      streamContinuity: createExtensionSlot('stream-continuity'),
+      watchdogSafeMode: createExtensionSlot('watchdog-safe-mode'),
+      qualityLockDiagnostics: createExtensionSlot('quality-lock-diagnostics'),
+    };
+
     const panel = el(
       'section',
       { className: 'ta-panel', role: 'dialog', 'aria-label': 'Twitch Adblock Settings' },
@@ -554,10 +605,15 @@ export class LiquidGlassUI {
         { className: 'ta-scroll' },
         telemetryCard,
         masterCard,
-        createSectionLabel('Manifest Proxy'),
-        proxyCard,
+        extensionSlots.streamContinuity.element,
+        extensionSlots.watchdogSafeMode.element,
+        createSectionLabel('Appearance'),
+        appearanceCard,
         createSectionLabel('Playback & Quality'),
         playbackCard,
+        extensionSlots.qualityLockDiagnostics.element,
+        createSectionLabel('Manifest Proxy'),
+        proxyCard,
         createSectionLabel('Diagnostics'),
         diagnosticsCard
       )
@@ -593,6 +649,7 @@ export class LiquidGlassUI {
       adDot,
       adValue,
       blockedValue,
+      sessionBlockedValue,
       enabledInput: enabledToggle.input,
       useProxyInput: useProxyToggle.input,
       proxyUrlInput: proxyUrlInput.input,
@@ -601,11 +658,20 @@ export class LiquidGlassUI {
       qualityButtons,
       allow2kInput: allow2kToggle.input,
       strictModeInput: strictModeToggle.input,
-      noBackupButtons,
-      autoMuteInput: autoMuteToggle.input,
       debugInput: debugToggle.input,
+      performanceModeInput: performanceModeToggle.input,
+      reducedMotionInput: reducedMotionToggle.input,
+      colorPicker,
+      extensionSlots,
       copyLogsBtn,
     };
+
+    this.extensionSlots = extensionSlots;
+    applyThemeTokens(this.host, {
+      accentColor: initial.config.accentColor,
+      performanceMode: initial.config.performanceMode,
+      reducedMotion: initial.config.reducedMotion,
+    });
 
     this.#bindPillDragAndToggle(pill, root);
     this.unsubscribe = this.bridge.subscribe((state) => this.#renderState(state));
@@ -679,8 +745,133 @@ export class LiquidGlassUI {
     pill.addEventListener('pointercancel', endDrag);
   }
 
+  formatDiagnosticsSnapshot(state, cosmeticStats) {
+    const status = state?.status || {};
+    const candidateRejections = Array.isArray(status.lastCleanMasterCandidateRejections)
+      ? status.lastCleanMasterCandidateRejections
+      : [];
+    const diag = cosmeticStats?.diagnostics || {};
+    const protectedByCategory = cosmeticStats?.protectedByCategory || {
+      self: diag.protectedSelfSkipped ?? 0,
+      ancestor: diag.protectedAncestorSkipped ?? 0,
+      descendant: diag.protectedDescendantSkipped ?? 0,
+    };
+    const snapshot = {
+      architecture: status.architecture ?? null,
+      cleanMaster: {
+        outcome: status.lastCleanMasterOutcome ?? null,
+        rejectionReason: status.lastCleanMasterRejectionReason ?? null,
+        candidateRejections,
+        attempts: status.cleanMasterAttemptsCount ?? 0,
+        acquired: status.cleanMasterAcquiredCount ?? 0,
+        verified: status.cleanMasterVerifiedCount ?? 0,
+        returned: status.cleanMasterReturnedCount ?? 0,
+        delivered: status.cleanMasterDeliveredCount ?? 0,
+        rejectedAfterAcquire: status.cleanMasterRejectedAfterAcquireCount ?? 0,
+        preRollSwaps: status.cleanMasterPreRollSwapsCount ?? 0,
+        adaptiveSwaps: status.cleanMasterAdaptiveSwapsCount ?? 0,
+        midRollDelivered: status.midRollCleanMediaDeliveredCount ?? 0,
+        lastMidRollReason: status.lastMidRollCleanMediaReason ?? null,
+        lastMidRollMismatchCounts: status.lastMidRollMismatchCounts ?? null,
+        lastAdaptiveSwapDetail: status.lastAdaptiveSwapDetail ?? null,
+        contaminated: status.cleanMasterContaminatedCount ?? 0,
+        lastProfileId: status.lastCleanMasterProfileId ?? null,
+        preferredQuality: status.preferredQuality ?? 'chunked',
+        bestAcquiredResolution: status.bestAcquiredResolution ?? null,
+        bestAcquiredLabel: status.bestAcquiredLabel ?? null,
+        isDowngradedQuality: Boolean(status.isDowngradedQuality),
+        decodedResolution: status.decodedResolution ?? null,
+        qualityRestoreState: status.qualityRestoreState ?? 'idle',
+        qualityRestoredCount: status.qualityRestoredCount ?? 0,
+        qualityRestoreAttemptsCount: status.qualityRestoreAttemptsCount ?? 0,
+        skipped: status.cleanMasterSkippedCount ?? 0,
+        lastSkipReason: status.lastCleanMasterSkipReason ?? null,
+      },
+      playback: {
+        activeStage: status.activeStage ?? 'idle',
+        isAdActive: Boolean(status.isAdActive),
+        secondaryAdActive: Boolean(status.secondaryAdActive),
+        activeAdContextsCount: status.activeAdContextsCount ?? 0,
+        pbpScenario: status.pbpScenario ?? 'none',
+        pbpScenarioARecoveryPhase: status.pbpScenarioARecoveryPhase ?? 'idle',
+        pbpMutedCount: status.pbpMutedCount ?? 0,
+        pbpCollapsedCount: status.pbpCollapsedCount ?? 0,
+        handoffPhase: status.handoffPhase ?? 'idle',
+        lastTimelineGapSeconds: status.lastTimelineGapSeconds ?? 0,
+        masterAcquired: Boolean(status.channelMasterAcquired),
+        liveTimelineEstablished: Boolean(status.channelTimelineEstablished),
+        safeFallbacksTriggered: status.safeFallbacksTriggered ?? 0,
+        liveContentRestoredCount: status.liveContentRestoredCount ?? 0,
+        playlistsModifiedCount: status.playlistsModifiedCount ?? 0,
+        adSegmentsModifiedCount: status.adSegmentsModifiedCount ?? 0,
+        recoveryState: status.recoveryState ?? 'idle',
+        playbackOutcome: status.playbackOutcome ?? 'unknown',
+        watchdogSafeMode: {
+          state: status.watchdogState ?? 'normal',
+          trigger: status.watchdogTrigger ?? null,
+          safeModeActive: Boolean(status.safeModeActive),
+          safeModeReason: status.safeModeReason ?? null,
+          safeModeContextCount: status.safeModeContextCount ?? 0,
+          safeModeTransitionsCount: status.safeModeTransitionsCount ?? 0,
+          safeModeExitsCount: status.safeModeExitsCount ?? 0,
+          recoveryConflictsPreventedCount: status.recoveryConflictsPreventedCount ?? 0,
+          lastPauseOrigin: status.lastPauseOrigin ?? null,
+          lastRecoveryOwner: status.lastRecoveryOwner ?? null,
+          lastRecoveryAction: status.lastRecoveryAction ?? null,
+          lastRecoveryOutcome: status.lastRecoveryOutcome ?? null,
+        },
+      },
+      hooks: status.hookDiagnostics
+        ? {
+          masterFetch: status.hookDiagnostics.masterFetch ?? 0,
+          masterXhr: status.hookDiagnostics.masterXhr ?? 0,
+          masterWorker: status.hookDiagnostics.masterWorker ?? 0,
+          mediaFetch: status.hookDiagnostics.mediaFetch ?? 0,
+          mediaXhr: status.hookDiagnostics.mediaXhr ?? 0,
+          mediaWorker: status.hookDiagnostics.mediaWorker ?? 0,
+          redirectedMaster: status.hookDiagnostics.redirectedMaster ?? 0,
+          masterProxyMessages: status.hookDiagnostics.masterProxyMessages ?? 0,
+        }
+        : null,
+      cosmetic: cosmeticStats
+        ? {
+          enabled: cosmeticStats.enabled ?? null,
+          filterInitialized: diag.filterInitialized ?? cosmeticStats.filterInitialized ?? 0,
+          observerActive: cosmeticStats.observerActive ?? null,
+          styleInjected: cosmeticStats.styleInjected ?? null,
+          domScans: diag.domScans ?? 0,
+          elementsHiddenCount: cosmeticStats.elementsHiddenCount ?? 0,
+          currentlyHiddenCount: cosmeticStats.currentlyHiddenCount ?? 0,
+          candidatesDetected: cosmeticStats.candidatesDetected ?? diag.candidateDetected ?? 0,
+          protectedRejected: cosmeticStats.protectedRejected ?? diag.protectedElementSkipped ?? 0,
+          protectedByCategory,
+          markersApplied: cosmeticStats.markersApplied ?? diag.markerApplied ?? 0,
+          markersRestored: cosmeticStats.markersRestored ?? diag.markerRestored ?? 0,
+          navigationReconciliations:
+            cosmeticStats.navigationReconciliations ?? diag.navigationReconciliation ?? 0,
+          cssEffectivenessFailures: cosmeticStats.cssEffectivenessFailures ?? 0,
+        }
+        : null,
+    };
+    return `[Diagnostics Snapshot]\n${JSON.stringify(snapshot, null, 2)}`;
+  }
+
+  buildDebugLogExport() {
+    const userAgent = globalThis.navigator?.userAgent || '';
+    const browser = userAgent.match(/(Firefox|Edg|Chrome|Chromium|Version)\/([\d.]+)/i)?.[0] || 'nicht zuverlässig ermittelbar';
+    const managerInfo = typeof GM_info === 'object' && GM_info
+      ? `${GM_info.scriptHandler || GM_info.script?.handler || 'Userscript-Manager'} ${GM_info.version || ''}`.trim()
+      : 'nicht zuverlässig ermittelbar';
+    const logsText = this.bridge.exportDiagnosticReport?.({ browser, manager: managerInfo })
+      || this.bridge.exportLogs() || 'No log entries recorded yet.';
+    const state = this.bridge.getState?.() ?? null;
+    const cosmeticStats = this.bridge.getCosmeticStats?.() ?? null;
+    const snapshotText = redactString(this.formatDiagnosticsSnapshot(state, cosmeticStats));
+    return `${logsText}\n\n${snapshotText}`;
+  }
+
   async #copyLogs() {
-    const text = this.bridge.exportLogs() || 'No log entries recorded yet.';
+    const text = this.buildDebugLogExport();
     try {
       await navigator.clipboard.writeText(text);
       this.#flashCopySuccess();
@@ -692,8 +883,9 @@ export class LiquidGlassUI {
       textarea.style.opacity = '0';
       document.body.appendChild(textarea);
       textarea.select();
-      document.execCommand('copy');
+      const copied = document.execCommand('copy');
       textarea.remove();
+      if (!copied) throw new Error('Clipboard fallback did not confirm copying');
       this.#flashCopySuccess();
     }
   }
@@ -701,12 +893,12 @@ export class LiquidGlassUI {
   #flashCopySuccess() {
     const btn = this.refs.copyLogsBtn;
     btn.classList.add('is-success');
-    btn.replaceChildren(createIcon(ICONS.check, { size: 13 }), el('span', {}, 'Copied!'));
+    btn.replaceChildren(createIcon(ICONS.check, { size: 13 }), el('span', {}, 'Kopiert!'));
 
     clearTimeout(this.copyResetTimer);
     this.copyResetTimer = setTimeout(() => {
       btn.classList.remove('is-success');
-      btn.replaceChildren(createIcon(ICONS.copy, { size: 13 }), el('span', {}, 'Copy Debug Logs'));
+      btn.replaceChildren(createIcon(ICONS.copy, { size: 13 }), el('span', {}, 'Debug-Logs kopieren'));
     }, 1800);
   }
 
@@ -714,30 +906,174 @@ export class LiquidGlassUI {
     if (!this.refs.panel) return;
     const { config, status } = state;
 
+    const hasUnplayablePlaylist = status.hasPlayableSegments === false;
+    const hasPlaylistError = status.lastPlaylistError === true;
+    const hasSecondaryAd = Boolean(status.secondaryAdActive);
+    const hasActiveAd = Boolean(status.isAdActive || hasSecondaryAd);
+    const isRestrictedIdle =
+      !hasActiveAd &&
+      status.activeStage === 'idle' &&
+      (status.interceptionMode === 'restricted-main-thread-only' ||
+        status.interceptionMode === 'unavailable');
+    const isAwaitingStream =
+      !hasActiveAd &&
+      !isRestrictedIdle &&
+      !hasUnplayablePlaylist &&
+      !hasPlaylistError &&
+      status.hlsPlaylistsProcessed === 0;
+
     // Pill Status
     if (!config.enabled) {
       this.refs.pillDot.dataset.state = 'disabled';
-    } else if (status.isAdActive) {
+    } else if (hasActiveAd || hasUnplayablePlaylist || hasPlaylistError) {
       this.refs.pillDot.dataset.state = 'ad';
-    } else if (status.proxyStatus === 'fallback') {
+    } else if (status.proxyStatus === 'fallback' || isRestrictedIdle) {
       this.refs.pillDot.dataset.state = 'fallback';
     } else {
       this.refs.pillDot.dataset.state = 'ok';
     }
-    this.refs.pillCount.textContent = String(status.adsBlockedCount);
+    const totalBlocked = status.adBreaksSuppressedCount ?? 0;
+    const sessionBlocked = status.sessionAdsBlockedCount ?? 0;
+    const detectedCount = status.adBreaksDetectedCount ?? 0;
+    const unconfirmedCount = status.adBlockingUnconfirmedCount ?? 0;
+    const failedCount = status.adSuppressionFailedCount ?? 0;
+    const nextPillCount = String(totalBlocked);
+    if (this.refs.pillCount.textContent !== nextPillCount) {
+      this.refs.pillCount.textContent = nextPillCount;
+    }
 
     // Telemetry
-    this.refs.stageValue.textContent = formatStageLabel(status.activeStage);
+    const effectiveStage =
+      status.activeStage === 'idle' && hasSecondaryAd
+        ? (status.secondaryAdStage || 'passthrough')
+        : status.activeStage;
+    const nextStageText =
+      effectiveStage === 'passthrough' && hasActiveAd
+        ? 'Passthrough'
+        : formatStageLabel(effectiveStage, status.interceptionMode);
+    if (this.refs.stageValue.textContent !== nextStageText) {
+      this.refs.stageValue.textContent = nextStageText;
+    }
     this.refs.stageDot.dataset.tone =
-      status.activeStage === 'idle' ? 'muted' : status.activeStage === 'stage-1-proxy' ? 'accent' : 'ok';
+      effectiveStage === 'idle'
+        ? isRestrictedIdle
+          ? 'warn'
+          : 'muted'
+        : effectiveStage === 'safe-fallback' || effectiveStage === 'ad-blocking-gap' || (effectiveStage === 'passthrough' && hasActiveAd)
+          ? 'warn'
+          : effectiveStage === 'stage-1-proxy'
+            ? 'accent'
+            : 'ok';
 
     const proxyInfo = formatProxyHealth(status.proxyStatus);
-    this.refs.proxyValue.textContent = proxyInfo.label;
+    if (this.refs.proxyValue.textContent !== proxyInfo.label) {
+      this.refs.proxyValue.textContent = proxyInfo.label;
+    }
     this.refs.proxyDot.dataset.tone = proxyInfo.tone;
 
-    this.refs.adValue.textContent = status.isAdActive ? 'Ad Break' : 'Live Clean';
-    this.refs.adDot.dataset.tone = status.isAdActive ? 'warn' : 'ok';
-    this.refs.blockedValue.textContent = String(status.adsBlockedCount);
+    const lifecycle = status.adBreakLifecycleState || null;
+    let nextAdText = 'Live · No Ads Detected';
+    let nextAdTone = 'ok';
+    if (hasUnplayablePlaylist && effectiveStage !== 'ad-blocking-gap') {
+      nextAdText = 'No Playable Segments';
+      nextAdTone = 'warn';
+    } else if (hasPlaylistError) {
+      nextAdText = 'Processing Error';
+      nextAdTone = 'warn';
+    } else if (hasSecondaryAd && !status.isAdActive) {
+      nextAdText = 'Side-Player Ad Active';
+      nextAdTone = 'warn';
+    } else if (status.recoveryState === 'pending' || status.pbpScenarioARecoveryPhase === 'recovering-main') {
+      nextAdText = 'Recovering Playback';
+      nextAdTone = 'warn';
+    } else if (lifecycle === 'failed-confirmed-ad') {
+      nextAdText = 'Ad Blocking Failed';
+      nextAdTone = 'warn';
+    } else if (lifecycle === 'confirmed-blocked' && status.isAdActive) {
+      nextAdText = 'Ad Blocked';
+      nextAdTone = 'ok';
+    } else if (effectiveStage === 'ad-blocking-gap') {
+      nextAdText = 'Ad Slot Gap Active';
+      nextAdTone = 'warn';
+    } else if (effectiveStage === 'safe-fallback') {
+      nextAdText = 'Safe Fallback Active';
+      nextAdTone = 'warn';
+    } else if (status.isAdActive) {
+      if (effectiveStage === 'passthrough') {
+        nextAdText = 'Ad Blocking Failed';
+      } else if (hasSecondaryAd) {
+        nextAdText = 'Ad Break · Multi-Player Active';
+      } else if (
+        effectiveStage === 'stage-1-proxy' ||
+        effectiveStage === 'stage-2-clean-master' ||
+        effectiveStage === 'stage-3-strict'
+      ) {
+        nextAdText = 'Blocking Ad';
+      } else {
+        nextAdText = 'Ad Detected';
+      }
+      nextAdTone = 'warn';
+    } else if (isRestrictedIdle) {
+      nextAdText = 'Unmonitored';
+      nextAdTone = 'warn';
+    } else if (isAwaitingStream) {
+      nextAdText = 'Waiting for Stream';
+      nextAdTone = 'muted';
+    } else if (status.recoveryState === 'timed-out' || status.recoveryState === 'failed') {
+      nextAdText = 'Recovery Timed Out';
+      nextAdTone = 'warn';
+    } else if (status.adSuppressionOutcome === 'unconfirmed') {
+      nextAdText = 'Blocking Unconfirmed';
+      nextAdTone = 'warn';
+    } else if ((status.liveContentRestoredCount ?? 0) > 0) {
+      nextAdText = lifecycle === 'confirmed-blocked' ? 'Ad Blocked' : 'Live Playlist Restored';
+      nextAdTone = 'ok';
+    } else if (status.activeStage === 'stage-2-clean-master') {
+      nextAdText = 'Clean Candidate · Unverified';
+      nextAdTone = 'ok';
+    }
+    if (this.refs.adValue.textContent !== nextAdText) {
+      this.refs.adValue.textContent = nextAdText;
+    }
+    if (this.refs.adDot.dataset.tone !== nextAdTone) {
+      this.refs.adDot.dataset.tone = nextAdTone;
+    }
+    if (this.refs.blockedValue.textContent !== nextPillCount) {
+      this.refs.blockedValue.textContent = nextPillCount;
+    }
+    const nextSessionText = `· ${sessionBlocked} sess.`;
+    if (this.refs.sessionBlockedValue && this.refs.sessionBlockedValue.textContent !== nextSessionText) {
+      this.refs.sessionBlockedValue.textContent = nextSessionText;
+    }
+    const nextBreakdownTitle = `Total: ${totalBlocked} · Session: ${sessionBlocked} · Detected: ${detectedCount} · Unconfirmed: ${unconfirmedCount} · Failed: ${failedCount}`;
+    if (this.refs.blockedValue.parentElement && this.refs.blockedValue.parentElement.title !== nextBreakdownTitle) {
+      this.refs.blockedValue.parentElement.title = nextBreakdownTitle;
+    }
+
+    // Phase 08: reuse prepared watchdogSafeMode extension slot (ADR-023 Design-Freeze intact; hidden during normal playback)
+    const wdSlot = this.extensionSlots?.watchdogSafeMode;
+    if (wdSlot) {
+      const wdState = status.safeModeActive ? 'safe-mode' : (status.watchdogState ?? 'normal');
+      const wdLabel =
+        wdState === 'safe-mode'
+          ? `Safe Mode Active${status.safeModeReason ? ` · ${status.safeModeReason}` : ''}`
+          : wdState === 'recovering'
+            ? 'Recovery Active'
+            : wdState === 'issue-detected'
+              ? 'Playback Issue Detected'
+              : wdState === 'recovered'
+                ? 'Playback Recovered'
+                : null;
+      if (wdLabel) {
+        if (this._lastWatchdogSlotLabel !== wdLabel) {
+          this._lastWatchdogSlotLabel = wdLabel;
+          wdSlot.mount(el('div', { className: 'ta-section-label', dataset: { watchdogState: wdState } }, wdLabel));
+        }
+      } else if (this._lastWatchdogSlotLabel) {
+        this._lastWatchdogSlotLabel = null;
+        wdSlot.clear();
+      }
+    }
 
     // Toggles
     this.refs.enabledInput.checked = config.enabled;
@@ -745,8 +1081,28 @@ export class LiquidGlassUI {
     this.refs.qualityLockInput.checked = config.qualityForcelock;
     this.refs.allow2kInput.checked = config.allow2kHevc;
     this.refs.strictModeInput.checked = config.strictMode;
-    this.refs.autoMuteInput.checked = config.autoMuteAds;
     this.refs.debugInput.checked = config.debugLogging;
+    if (this.refs.performanceModeInput) {
+      this.refs.performanceModeInput.checked = Boolean(config.performanceMode);
+      this.refs.performanceModeInput.setAttribute('aria-checked', String(Boolean(config.performanceMode)));
+    }
+    if (this.refs.reducedMotionInput) {
+      this.refs.reducedMotionInput.checked = Boolean(config.reducedMotion);
+      this.refs.reducedMotionInput.setAttribute('aria-checked', String(Boolean(config.reducedMotion)));
+    }
+    if (this.refs.colorPicker && !this.refs.colorPicker.isOpen()) {
+      this.refs.colorPicker.setSavedColor(config.accentColor);
+      applyThemeTokens(this.host, {
+        accentColor: config.accentColor,
+        performanceMode: config.performanceMode,
+        reducedMotion: config.reducedMotion,
+      });
+    } else if (this.host) {
+      if (config.performanceMode) this.host.setAttribute?.('data-performance-mode', 'true');
+      else this.host.removeAttribute?.('data-performance-mode');
+      if (config.reducedMotion) this.host.setAttribute?.('data-reduced-motion', 'true');
+      else this.host.removeAttribute?.('data-reduced-motion');
+    }
 
     // Inputs (preserve active typing focus)
     if (this.shadow.activeElement !== this.refs.proxyUrlInput) {
@@ -756,12 +1112,9 @@ export class LiquidGlassUI {
       this.refs.proxyApiKeyInput.value = config.proxyApiKey;
     }
 
-    // Quality Pills & No-Backup Mode
+    // Quality Pills
     for (const btn of this.refs.qualityButtons) {
       btn.classList.toggle('is-active', btn.dataset.quality === config.preferredQuality);
-    }
-    for (const btn of this.refs.noBackupButtons) {
-      btn.classList.toggle('is-active', btn.dataset.mode === config.noBackupMode);
     }
 
     // Pill Position (avoid fighting active pointer drag)
@@ -779,13 +1132,21 @@ export class LiquidGlassUI {
         clearTimeout(this.adToastTimer);
         this.adToastTimer = null;
       }
-      const stageLabel = formatStageLabel(status.activeStage);
+      const stageLabel = formatStageLabel(status.activeStage, status.interceptionMode);
       const profileSuffix = status.activeProfile ? ` (${status.activeProfile})` : '';
-      this.refs.toastDot.dataset.tone = 'blocking';
-      this.refs.toastText.textContent =
-        stageLabel === 'Idle'
-          ? 'Blocking Ads'
-          : `Blocking Ads · ${stageLabel}${profileSuffix}`;
+      if (status.activeStage === 'safe-fallback') {
+        this.refs.toastDot.dataset.tone = 'warn';
+        this.refs.toastText.textContent = 'Ad Blocking Unavailable · Safe Fallback';
+      } else if (status.activeStage === 'passthrough') {
+        this.refs.toastDot.dataset.tone = 'warn';
+        this.refs.toastText.textContent = 'Ad Break · Blocking Unavailable';
+      } else {
+        this.refs.toastDot.dataset.tone = 'blocking';
+        this.refs.toastText.textContent =
+          stageLabel === 'Idle'
+            ? 'Modifying Playlist'
+            : `Modifying Playlist · ${stageLabel}${profileSuffix}`;
+      }
       this.#positionToast();
       this.refs.toast.classList.add('is-visible');
     } else if (this.prevIsAdActive) {
@@ -793,7 +1154,7 @@ export class LiquidGlassUI {
         clearTimeout(this.adToastTimer);
       }
       this.refs.toastDot.dataset.tone = 'clean';
-      this.refs.toastText.textContent = 'Ad Break Finished · Stream Clean';
+      this.refs.toastText.textContent = 'Ad Break Finished · Clean Playlist';
       this.#positionToast();
       this.refs.toast.classList.add('is-visible');
       this.adToastTimer = setTimeout(() => {

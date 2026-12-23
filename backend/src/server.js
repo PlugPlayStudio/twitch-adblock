@@ -1,7 +1,9 @@
+import fs from 'node:fs';
 import crypto from 'node:crypto';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
+import { redactBackendLog } from './redaction.js';
 import { ManifestCache } from './cache.js';
 import { ProxyPool } from './proxyPool.js';
 import {
@@ -51,10 +53,31 @@ function normalizeCodecs(raw) {
   return [...unique].sort().join(',');
 }
 
+const BACKEND_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    return typeof pkg.version === 'string' ? pkg.version : '2.0.0';
+  } catch {
+    return '2.0.0';
+  }
+})();
+
+let warnedQueryKeyDeprecation = false;
+
 function extractApiKey(req) {
   const headerKey = req.get('X-Api-Key');
-  const queryKey = typeof req.query.key === 'string' ? req.query.key : undefined;
-  return headerKey || queryKey;
+  if (headerKey) return headerKey;
+  if (config.allowQueryApiKey && typeof req.query.key === 'string' && req.query.key.length > 0) {
+    if (!warnedQueryKeyDeprecation) {
+      warnedQueryKeyDeprecation = true;
+      console.warn(
+        '[Server] Deprecation warning: API key passed via ?key= query parameter. ' +
+        'Prefer X-Api-Key header and set ALLOW_QUERY_API_KEY=false to disable query auth.'
+      );
+    }
+    return req.query.key;
+  }
+  return undefined;
 }
 
 function isValidApiKey(providedKey) {
@@ -192,7 +215,7 @@ app.get('/playlist/:channel.m3u8', playlistRateLimiter, playlistAuthMiddleware, 
       return;
     }
 
-    console.error(`[Server] Failed to fetch manifest for "${channel}":`, err.message);
+    console.error(`[Server] Failed to fetch manifest for "${channel}":`, redactBackendLog(err?.message || 'Unknown error'));
     res.status(502).json({ error: 'Failed to fetch clean manifest from upstream' });
   }
 });
@@ -202,13 +225,13 @@ app.use((_req, res) => {
 });
 
 app.use((err, _req, res, _next) => {
-  console.error('[Server] Unhandled error:', err);
+  console.error('[Server] Unhandled error:', redactBackendLog(err?.message || 'Unknown error'));
   res.status(500).json({ error: 'Internal server error' });
 });
 
 const server = app.listen(config.port, config.host, () => {
   console.log(
-    `[Server] Twitch Adblock backend v2.0.1 listening on http://${config.host}:${config.port} ` +
+    `[Server] Twitch Adblock backend v${BACKEND_VERSION} listening on http://${config.host}:${config.port} ` +
     `(proxies: ${proxyPool.size}, auth: ${config.requireApiKey ? 'enabled' : 'disabled'}, ` +
     `cacheTTL: ${config.manifestCacheTtlMs}ms)`
   );

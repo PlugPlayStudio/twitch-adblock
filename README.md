@@ -1,146 +1,272 @@
-🇬🇧 English | 🇩🇪 [Deutsch](README.de.md)
+<div align="center">
 
-# 🛡️ Twitch Adblock `v2.0.2` — by Plug&Play Studio
+<h1>🛡️ PlugPlayStudio – Twitch Adblock</h1>
 
-**1-Click Install for Tampermonkey / Violentmonkey — no server required.**
+<p><strong>1-click Twitch adblock userscript for Tampermonkey &amp; Violentmonkey — no server required.</strong></p>
 
-Twitch Adblock (`v2.0.2`) by **Plug&Play Studio** blocks pre-roll and mid-roll ads directly in the Twitch player with a genuinely translucent Apple **Liquid Glass** Shadow DOM Control Center, a draggable floating status pill, and a three-stage adblock pipeline. It works out of the box using a local multi-profile backup waterfall, strict segment filtering, and background quality forcelock, while optionally supporting a self-hosted Node.js manifest proxy (`/backend`).
+<p>
+  <a href="https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-0a84ff?style=for-the-badge" alt="Release v2.1.0" /></a>
+  <a href="https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js"><img src="https://img.shields.io/badge/stable-v2.1.0-2ea44f?style=for-the-badge" alt="Stable v2.1.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6e7681?style=for-the-badge" alt="License MIT" /></a>
+  <img src="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox%20%7C%20Brave-8957e5?style=for-the-badge" alt="Browsers" />
+  <img src="https://img.shields.io/badge/core%20tests-403%2F403%20PASS-2ea44f?style=for-the-badge" alt="Core Tests 403/403 PASS" />
+</p>
 
----
+<p>
+  🇬🇧 <strong>English</strong> &nbsp;|&nbsp; 🇩🇪 <a href="README.de.md">Deutsch</a> &nbsp;|&nbsp;
+  <a href="CHANGELOG.md">Changelog</a> &nbsp;|&nbsp;
+  <a href="docs/release/RELEASE_NOTES_v2.1.0.md">v2.1.0 Release Notes</a> &nbsp;|&nbsp;
+  <a href="SECURITY.md">Security</a> &nbsp;|&nbsp;
+  <a href="https://buymeacoffee.com/giginotv">☕ Support</a>
+</p>
 
-## ⚡ 1-Click Installation (No Server Required)
-
-1. Install **[Violentmonkey](https://violentmonkey.github.io/)** *(recommended — open source, lightweight, best performance on desktop & tablets)* or **[Tampermonkey](https://www.tampermonkey.net/)** *(recommended if you manage many scripts with update diffs)* in your browser (Chrome, Edge, Firefox, or Brave).
-2. **Important for Chrome, Edge & Brave:** Open your browser's extensions page (`chrome://extensions` or `edge://extensions`), click **Details** on Violentmonkey / Tampermonkey, and enable **Allow User Scripts** (or **Developer mode** in the top right) so the script is allowed to run.
-3. Install the userscript from the repository:
-
-   👉 **[Install Twitch Adblock (`twitch-adblock.user.js`)](https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js)**
-
-4. Open any live stream on `https://www.twitch.tv/` – done. *(If you later enable the optional Manifest Proxy, confirm the domain connection prompt in your userscript manager once with **Always allow**.)*
-
-> 📱 **Mobile & Tablets:** On Android tablets and smartphones, **Violentmonkey** (in Firefox, Kiwi Browser, or Edge) generally delivers smoother playback and lower memory usage than Tampermonkey. Also works on `m.twitch.tv` and in **[Quetta Browser](https://www.quetta.net/)**.
-
----
-
-## ✨ Features (`v2.0.2`)
-
-- 🪟 **Apple Liquid Glass Control Center & Floating Pill:** Encapsulated in Shadow DOM (`#twitch-adblock-ui-host`) with translucent glass surfaces (`backdrop-filter: blur(36px) saturate(215%) brightness(1.14)`), specular rim highlights, spring-inspired iOS animations, and native fullscreen reparenting. Drag the floating **Adblock** pill anywhere on screen (position persisted automatically) to inspect live telemetry and toggle settings, while a non-blocking live toast (`Blocking Ads` / `Ad Break Finished · Stream Clean`) anchored inside the active video area reports ad breaks in real time.
-- 🔄 **Three-Stage Adblock Pipeline:**
-  - **Stage 1 – Optional Backend Manifest Proxy:** When **Use Manifest Proxy** is enabled, fetches clean master manifests from `GET {proxyUrl}/playlist/{channel}.m3u8` (with optional `X-Api-Key` header) and silently falls back to Stage 2 on timeout (`> 2500 ms`) or error.
-  - **Stage 2 – Local Multi-Profile Waterfall:** Fast-races anonymous backup profiles (`ps4`, `android`, `pbp`, plus sequential `autoplay`, `embed`, `popout`) via GQL/Usher during ad breaks and swaps ad segments against clean live segments while keeping `#EXT-X-DISCONTINUITY` and `#EXT-X-MEDIA-SEQUENCE` intact.
-  - **Stage 3 – Strict Mode (`Strict Strip` / `Mute & Keep`) & Codec Guard:** **Strict Segment Filter** runs **enabled by default**. It strips unswapped ad segments, ad `#EXT-X-DATERANGE` / `#EXT-X-SCTE35-OUT` / `#EXT-X-TWITCH-PREFETCH` directives, and `edge.ads.twitch.tv` tracking requests. You can also switch **No-Backup Fallback** between **Strict Strip** (default — zero ad segments passed when live segments exist) and **Mute & Keep** (lets segments flow without stalling while stripping ad metadata/tracking), and disable **Allow 2K / HEVC / AV1** to force H.264 against MediaSource Error `#4000`.
-- 🎯 **Playback, Cosmetic & Diagnostics Controls:** Includes **Background Quality Forcelock**, **Preferred Quality** selector (`Source`, `1080p60`, `720p60`, `480p30`, `160p30`, `auto`), **Auto-Mute During Ads** (off by default), targeted display/companion ad hiding, **Debug Logging** with 1-click **Copy Debug Logs**, and **Reset to Defaults**.
-- ⚙️ **Main-Thread, XHR & WebWorker Hooks:** Intercepts `window.fetch`, `XMLHttpRequest`, and `window.Worker` at `@run-at document-start`, with a Worker-side emergency ad-stripper fallback if the main-thread bridge times out.
+</div>
 
 ---
 
-## 🏗️ Architecture & Local Build
+**PlugPlayStudio – Twitch Adblock** blocks Twitch pre-roll and mid-roll ads locally in your browser using a three-stage manifest pipeline, timeline-checked clean-source handoffs, context-isolated playback recovery, and a translucent **Liquid Glass 2.0** Shadow DOM control panel. No external server, account, or telemetry is required.
 
-```text
-├── backend/                 # Optional Node.js ESM manifest proxy (v2.0.2)
-│   ├── src/
-│   │   ├── config.js        # Env parsing & validation
-│   │   ├── cache.js         # Short-TTL cache, stale-if-error & request coalescing
-│   │   ├── proxyPool.js     # HTTP/HTTPS/SOCKS5 rotation & cooldown circuit-breaker
-│   │   ├── twitchClient.js  # GQL token + Usher manifest fetch & ad detection
-│   │   └── server.js        # Express server (/health, /health/details, /playlist/:channel.m3u8)
-│   ├── ecosystem.config.js  # PM2 process config
-│   ├── .env.example         # Environment template
-│   └── package.json
-├── src/
-│   ├── core/
-│   │   ├── config.js        # GM_getValue/GM_setValue store + localStorage fallback
-│   │   ├── logger.js        # Ring-buffer logger (300 entries)
-│   │   ├── hlsParser.js     # M3U8 parser, ad marker detection & playlist rewriter
-│   │   ├── engine.js        # 3-stage pipeline, variant mapping & stall recovery
-│   │   ├── qualityLock.js   # Visibility override for background quality lock
-│   │   └── hooks.js         # document-start fetch, XHR & Worker interception
-│   ├── ui/
-│   │   ├── styles.js        # Scoped Apple Liquid Glass & cosmetic CSS
-│   │   ├── components.js    # DOM & inline SVG builders
-│   │   └── LiquidGlassUI.js # Shadow DOM controller, fullscreen reparenting & toast
-│   └── main.js              # Entry point & window.__TWITCH_ADBLOCK__ bridge
-├── scripts/build.mjs        # esbuild bundler -> userscript/twitch-adblock.user.js
-└── userscript/
-    └── twitch-adblock.user.js
+---
+
+## 🚀 Quick Install
+
+1. Install **[Violentmonkey](https://violentmonkey.github.io/)** *(recommended — lightweight and open source)* or **[Tampermonkey](https://www.tampermonkey.net/)** in **Chrome**, **Edge**, **Firefox**, or **Brave**.
+2. **Chrome, Edge & Brave:** Open `chrome://extensions` (or `edge://extensions`), click **Details** on your userscript manager, and enable **Allow User Scripts** (or **Developer mode**).
+3. Choose **one** channel below *(never run Stable and Beta simultaneously)*:
+
+| Channel | Version | Install Link | Status |
+| :--- | :--- | :--- | :--- |
+| **Stable (`main`)** | `v2.1.0` (`79ad9c0f39927dc1`) | [Install Stable (`twitch-adblock.user.js`)](https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js) | Current public stable release |
+| **Previous Stable** | `v2.0.2` | [GitHub Tag `v2.0.2`](https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.0.2) | Rollback target |
+| **Diagnostic Beta (`beta`)** | `v2.1.0-beta.1` | [Install Beta (`twitch-adblock-beta.user.js`)](https://raw.githubusercontent.com/PlugPlayStudio/twitch-adblock/beta/userscript/twitch-adblock-beta.user.js) | Separate experimental diagnostic channel |
+
+4. Open any live stream on `https://www.twitch.tv/` and click the floating **Adblock** pill.
+
+> **Upgrade Note:** Before enabling `v2.1.0` (or `v2.1.0-beta.1`), disable or uninstall any older copy (`v2.0.2` or Beta) so only a single userscript instance runs.
+
+---
+
+## ✨ What's New in v2.1.0
+
+- **🎨 Liquid Glass UI 2.0 & Personalization** — Redesigned Shadow DOM control center with HEX/RGB/preset accent colors, live preview, Performance Mode, Reduced Motion, and responsive layout.
+- **🛡️ Stronger Pre-Roll & Mid-Roll Handling** — Context-isolated clean-candidate acquisition, improved `#EXT-X-MAP` / PTS / fMP4 timeline checks, adaptive wait budgets, and fewer avoidable HLS GAP fallbacks.
+- **📺 Picture-by-Picture & Ad Overlay Fixes** — Scenario A/B/C/D handling prevents premature side-player closure or `recovery-timeout` during verified clean handoffs; targeted cosmetic filtering hides ad labels, countdowns, and click-through layers while keeping player controls and chat safe.
+- **📊 Persistent Ad Counter & Multi-Tab Sync** — Conflict-free CRDT v2 stats store separating lifetime total and per-tab session counts, with real-time sync via `GM_addValueChangeListener`, `BroadcastChannel`, `storage` events, and `navigator.locks`.
+- **🔄 Autonomous Recovery & Playback Watchdog** — Bounded stall/freeze handling, disjoint MSE buffer resync, expanded manual-pause protection, and a passive recovery observer that prevents wedged states after exhausted budgets.
+- **🛟 Automatic Safe Mode** — Automatically activates on repeated verified faults (never on healthy playback or user pauses), keeps ad blocking active throughout, surfaces status in the UI, and exits automatically after sustained verified progress.
+- **🎯 QualityLock Improvements** — Preserves background/preferred quality and safely defers speculative quality restores during Safe Mode or active ad breaks.
+- **⚡ Performance & Memory Bounds** — Skips pure chat-message DOM mutations during cosmetic filtering and bounds all event maps, caches, worker records, and log buffers.
+
+---
+
+## 📸 Screenshots
+
+> Screenshots for the finalized **Liquid Glass 2.0** interface are not yet committed to the public repository root (`docs/` / `assets/`). After final release publication, desktop and theater-mode screenshots can be added here alongside the `v2.1.0` GitHub Release.
+
+---
+
+## 🛡️ Ad Blocking
+
+Twitch Adblock uses a three-stage pipeline executed locally at `@run-at document-start` across `fetch`, `XMLHttpRequest`, and `Web Worker`:
+
+| Stage | Mechanism | Purpose |
+| :--- | :--- | :--- |
+| **Stage 1** | Optional self-hosted manifest proxy (`backend/`) | Fetches clean `.m3u8` master manifests when explicitly enabled; silently falls back on timeout (`> 2500 ms`) or error. |
+| **Stage 2** | Local multi-profile waterfall (`embed`, `popout`, `autoplay`, `picture-by-picture`, `android`) | Acquires ad-free candidate playlists with sequence alignment, timeline compatibility checks, and profile cooldowns. |
+| **Stage 3** | Strict segment filtering & sequence-aligned HLS GAP fallback | Strips ad segments, `#EXT-X-DATERANGE` / `#EXT-X-SCTE35-OUT` metadata, and blocks `edge.ads.twitch.tv` tracking without exposing unblocked ads as fake successes. |
+
+- **Cosmetic & Click-Through Protection:** Hides verified ad/commercial-break overlays, countdowns, and advertiser CTAs (`Weitere Informationen`, `Learn More`, `More Information`, `Visit Advertiser`) while protecting player controls, chat, dialogs, subscriptions, and extension UI.
+
+---
+
+## ⚡ Playback & Performance
+
+- **Adaptive Wait Budgets:** Balances clean-source acquisition against measured video buffer ahead to reduce avoidable buffering and GAP fallbacks.
+- **Chat Mutation Skip:** Pure Twitch chat-message subtrees (`chat-scroller`, `chat-scrollable-area__message-container`, `[role="log"]`) are skipped during cosmetic scans while keeping chat promos and player overlays active.
+- **Bounded Memory & Timers:** Event caches, worker registries, log buffers (`max 2000 entries` / `4 MB`), and multi-tab stats (`<= 200` event keys per metric, `<= 64` tab counters) are strictly bounded with clean `destroy()` teardown.
+- **No Background Polling:** Stats sync and UI updates are event-driven.
+
+---
+
+## 🔄 Automatic Recovery
+
+- **Freeze & Empty-Buffer Handling:** Detects stalled playback, readyState-2/black-screen stalls, and depleted video buffers using real `currentTime` and native decoded frame progress.
+- **Disjoint MSE Resync:** Recovers safely from extreme timeline gaps without arbitrary timestamp jumps or unsafe segment splicing.
+- **Picture-by-Picture Reconciliation:** Tracks main and side (`pbp-side`) players independently; keeps the side player alive until sustained main-player progress is proven (`>= 3.0 s` / `>= 3` samples / `>= 1.5 s` advance), then restores the normal layout with a 30 s post-restore watchdog.
+- **Manual Pause Protection:** Preserves intentional pauses from player controls, keyboard, media keys, `MediaSession`, Picture-in-Picture, fullscreen, theater mode, background tabs, and unknown pause origins (`unknown-preserved`).
+- **Passive Budget-Exhaustion Observer:** Even when retry attempts are exhausted, a passive read-only monitor watches for returning healthy playback so Safe Mode can exit automatically without competing `play()`/`seek()` calls.
+
+---
+
+## 🛟 Automatic Safe Mode
+
+- **Automatic Activation:** Triggers only on verified recurring faults (e.g., repeated recovery timeouts, recurring decoder stalls, unresolved timeline mismatches, repeated unattributed auto-pauses, or recovery conflicts) — **never** on healthy playback, short buffering, or manual pauses.
+- **Ad Blocking Stays Enabled:** Safe Mode **never** disables ad blocking or authorizes ad passthrough; unverified ad slots remain sequence-aligned via HLS GAP fallback.
+- **Automatic Exit with Hysteresis:** Exits automatically only after the minimum dwell window, consecutive healthy checks, valid player state, and compatible timeline are sustained.
+- **Clear UI & Log Visibility:** Displays `Safe Mode Active · <reason>` in the control panel's Watchdog slot and logs cause, activation, recovery outcome, and exit in the Copy/Paste debug report.
+
+---
+
+## 🎯 QualityLock
+
+- Preserves your **Preferred Quality** (`Source`, `1080p60`, `720p60`, `480p30`, `160p30`, or `auto`) and keeps background quality locking active when switching tabs.
+- Restores original stream quality after ad breaks or Safe Mode exits when available.
+- Respects manual quality overrides, channel switches, player replacements, user pauses, and network errors without triggering speculative downgrades during Safe Mode.
+
+---
+
+## 📊 Ad Statistics
+
+- **Persistent Lifetime Total & Session Counter:** Displays confirmed blocked ad breaks in the floating pill and separates lifetime total (`total`) from per-tab session count (`· X sess.`) with a hover breakdown (`Detected`, `Unconfirmed`, `Failed`).
+- **Honest Counting:** Counts only confirmed suppressed breaks — never mere detections, tracking requests, duplicate refreshes, quartile markers, or failed/safe-fallback breaks. Cosmetically hidden labels (`data-ta-cosmetic-hidden="ta-cosmetic-*"`) no longer cause false refutations, while genuinely visible unblocked ad labels still refute honestly.
+- **Multi-Tab & Reload Safe:** Uses CRDT v2 state (`baseCounts`, LWW-Element-Set event keys, refute tombstones, per-tab G-Counters, `resetGeneration`) synchronized across tabs via `GM_addValueChangeListener`, `BroadcastChannel`, `storage` events, and `navigator.locks`. Manual resets propagate cleanly across tabs.
+
+---
+
+## 🎨 Personalization
+
+- **Liquid Glass 2.0 Shadow DOM UI** isolated inside `#twitch-adblock-ui-host` with native fullscreen and theater-mode compatibility.
+- **Accent Color Picker:** HEX/RGB input, curated presets, live preview, and persistence.
+- **Performance Mode & Reduced Motion:** Lighter glass rendering and reduced animations when preferred.
+- **Draggable Floating Pill:** Persists position automatically across reloads.
+
+---
+
+## 🌐 Browser Compatibility
+
+| Browser / Platform | Status | Notes |
+| :--- | :--- | :--- |
+| **Google Chrome** (Desktop) | ✅ Automated & Fixture Validated | Tested on Chrome/159 (`ADR-020` 120s, autonomous Safe Mode E2E, Multi-Tab `24/24`, Cosmetic `22/22`, Userscript `14/14`). |
+| **Microsoft Edge** (Desktop) | ✅ Automated & Fixture Validated | Tested on Edge/159 (`ADR-020` 120s, autonomous Safe Mode E2E, Multi-Tab `24/24`, Cosmetic `22/22`, Userscript `14/14`). |
+| **Mozilla Firefox** (Desktop) | ✅ Automated & Fixture Validated | Tested on Firefox/162 (`ADR-020` 120s, autonomous Safe Mode E2E, Multi-Tab `24/24`, Cosmetic `22/22`, Userscript `14/14`). Firefox Xray-safe inline Worker wrapping supported. |
+| **Brave** (Desktop) | 🟡 Community / Prior Live Reports | Chromium-compatible; enable **Allow User Scripts** in `brave://extensions`. Final `v2.1.0` live check pending. |
+| **Android / Quetta Tablet** | ⏳ Pending Field Validation | Physical tablet validation (`Quetta`) is still open; **Violentmonkey** recommended. |
+| **iOS Safari** | 📅 Planned / Limited | Native iOS `<video>` fullscreen cannot render HTML overlays. |
+| **Native Twitch Apps / Smart TVs** | ❌ Not Supported | Browser userscript only. |
+
+---
+
+## 📦 Installation & Updates
+
+### Standard Userscript Installation & Auto-Updates
+1. Disable or remove any older `Twitch Adblock` installation (`v2.0.2` or `v2.1.0-beta.1`).
+2. Install the script in **Violentmonkey** or **Tampermonkey**.
+3. **Automatic Updates (`v2.1.0+`):** Stable uses `@updateURL` → `main/userscript/twitch-adblock.meta.js` and `@downloadURL` → `main/userscript/twitch-adblock.user.js`. The Beta channel (`beta`) stays completely isolated (`twitch-adblock-beta.{meta,user}.js`, separate namespace).
+4. **Rollback to `v2.0.2`:** Disable or uninstall `v2.1.0` and reinstall `v2.0.2` from the `v2.0.2` GitHub release tag.
+
+### Optional Self-Hosted Manifest Proxy (`/backend`)
+Requires **Node.js `>= 20.0.0`**. Only `.m3u8` manifests are proxied; video segments stream directly from Twitch CDN.
+
+```bash
+cd backend
+npm install
+cp .env.example .env   # PowerShell: Copy-Item .env.example .env
+npm run check
+npm start              # or: pm2 start ecosystem.config.js
 ```
 
-To check syntax and rebuild the userscript locally:
+Place behind an HTTPS reverse proxy (e.g., Caddy or Nginx + Certbot) and configure `https://your-domain.example` (+ optional `X-Api-Key`) inside the **Manifest Proxy** section of the control panel. Endpoints: `GET /health`, `GET /health/details` (API-key protected), `GET /playlist/:channel.m3u8`.
+
+### Build From Source
 
 ```bash
 npm install
 npm run check
 npm run build
+# Output: userscript/twitch-adblock.user.js + userscript/twitch-adblock.meta.js
 ```
 
 ---
 
-## ⚠️ Honest Limitations & Known Issues
+## ⚙️ Settings
 
-- **Strict Mode Buffering / Stutter (Known Trade-Off):** **Strict Mode** (`strictMode: true`, **Strict Strip**) is **enabled by default** to prevent known ad segments from reaching the player. When clean backup streams are unavailable (e.g., during IP-wide ad waves without a Stage 1 proxy, or when GQL backup tokens are rejected), hard-stripping ad segments reduces the player's live buffer and can cause **temporary buffering or playback stutter** until new live segments arrive. If you prefer uninterrupted playback over strict segment removal during heavy ad waves, switch **No-Backup Fallback** to **Mute & Keep** (and optionally enable **Auto-Mute During Ads**) in the **Playback & Quality** card.
-- **2K / 1440p Channels:** 2K/1440p streams (HEVC/AV1) are supported out of the box. In pure local mode without a proxy server, 2K streams may stall more easily during ad breaks if backup profiles carry ads or MSE codec switching fails. Disable **Allow 2K / HEVC / AV1** to force H.264 or use Stage 1 (**Use Manifest Proxy**).
-- **iOS Native Video Fullscreen:** On iOS Safari, native `<video>` fullscreen uses the OS media player rather than DOM fullscreen, so HTML overlays cannot render inside iOS native video fullscreen.
-
----
-
-## 🚀 Optional (Advanced): Self-Hosted Manifest Proxy (`/backend`)
-
-If you want clean master manifests from a VPS in an ad-free region (or via upstream HTTP/HTTPS/SOCKS5 proxies), run the included Node.js ESM backend (`>= 20.0.0`). Only `.m3u8` manifests are proxied; video segments (`.ts`/`.m4s`) continue loading directly from Twitch CDN.
-
-### Step-by-Step Setup
-
-1. **Install dependencies & create `.env`:**
-
-   ```bash
-   cd backend
-   npm install
-   cp .env.example .env
-   # On Windows PowerShell: Copy-Item .env.example .env
-   ```
-
-   Open `backend/.env` and configure `PORT`, `REQUIRE_API_KEY`, `API_KEY`, and optionally `UPSTREAM_PROXIES` (comma-separated `http://`, `https://`, or `socks5://` URLs).
-
-2. **Verify & start the proxy server:**
-
-   ```bash
-   cd backend
-   npm run check
-   npm start
-   # or for persistent background execution with PM2:
-   pm2 start ecosystem.config.js
-   ```
-
-3. **Available endpoints:**
-   - `GET /health` – Minimal public health check (`{ status: "ok", uptimeSeconds }`).
-   - `GET /health/details` – Detailed cache & proxy pool telemetry (enabled only when `API_KEY` is set; requires `X-Api-Key` header or `?key=`).
-   - `GET /playlist/:channel.m3u8` – Clean master manifest (supports `?supported_codecs=...`, `X-Cache: HIT|MISS|STALE`, IP rate-limiting, and optional `API_KEY` auth).
-
-4. **Configure HTTPS (Reverse Proxy):**
-
-   > Browsers on `https://www.twitch.tv` block insecure `http://` requests to external domains. Put a reverse proxy with HTTPS (e.g. **Caddy** or **Nginx + Certbot**) in front of the Node.js server so your proxy is reachable at `https://your-domain.example` (keep `TRUST_PROXY=1` in `.env`).
-
-5. **Enable in the Liquid Glass Control Center:**
-   - Click the floating **Adblock** pill to open the Control Center.
-   - Under **Manifest Proxy**, enable **Use Manifest Proxy** and enter your **Backend Proxy URL** (e.g. `https://your-domain.example`, without a trailing slash) and optional **API Key**.
-   - Confirm your userscript manager's domain prompt once with **Always allow**.
+| Setting | Default | Description |
+| :--- | :--- | :--- |
+| **Enabled** | `true` | Master toggle for ad blocking and UI filtering. |
+| **Strict Segment Filter** | `true` | Strips unswapped ad segments, ad metadata, and tracking requests. |
+| **No-Backup Fallback** | `stream-continuity` | Controls behavior when clean backups are temporarily unavailable. |
+| **Background Quality Forcelock** | `true` | Prevents background tab quality drops. |
+| **Preferred Quality** | `chunked` (Source) | Target resolution restored after ad breaks (`Source`, `1080p60`, `720p60`, `480p30`, `160p30`, `auto`). |
+| **Allow 2K / HEVC / AV1** | `true` | Disable to force H.264 if a device hits MediaSource decode errors. |
+| **Use Manifest Proxy** | `false` | Optional Stage 1 self-hosted proxy backend. |
+| **Accent Color / Performance / Reduced Motion** | Default glass | Personalizes the Liquid Glass 2.0 interface. |
+| **Debug Logging** | `false` | Enables redacted diagnostic logs for manual Copy/Paste bug reports. |
 
 ---
 
-## 🐛 Bug Reports & Feedback
+## 🔧 Troubleshooting
 
-Found a bug, a stream with ads slipping through, or a player issue? Please open an **[Issue on GitHub](https://github.com/PlugPlayStudio/twitch-adblock/issues)** and include:
+- **Script does not appear on Twitch:** Ensure **Allow User Scripts** / **Developer mode** is enabled for Violentmonkey or Tampermonkey, and confirm only one copy of Twitch Adblock is enabled.
+- **Buffering during heavy ad waves:** When all Twitch backup profiles carry ads simultaneously without a proxy, strict sequence-aligned HLS GAP fallback pauses ad slots until clean media returns.
+- **Black screen or codec error (`#4000`) on 2K/HEVC streams:** Disable **Allow 2K / HEVC / AV1** to force H.264.
+- **Ad counter stays at `0`:** The counter increments only after **confirmed** suppression with advancing clean playback (never on detection alone or tracking requests).
+- **Safe Mode stays visible:** Wait briefly for clean live playback to stabilize; Safe Mode clears automatically once verified progress holds past its dwell window.
+- **Duplicate side player stays open:** Enable **Debug Logging**, copy the logs right after it occurs, and open a bug report.
 
-- **Channel name** and whether it was a pre-roll or mid-roll ad
-- **Browser & userscript manager version** (Violentmonkey / Tampermonkey)
-- **Active settings** from the Control Center (e.g. `Use Manifest Proxy`, `No-Backup Fallback`, `Allow 2K / HEVC / AV1`, `Strict Segment Filter`)
-- **Debug logs** (enable **Debug Logging** and click **Copy Debug Logs** in the Diagnostics card)
+---
+
+## 🔒 Privacy
+
+- **Zero Telemetry:** No analytics, tracking beacons, or automatic log uploads.
+- **Local-First:** Runs entirely in your browser unless you explicitly enable a self-hosted proxy.
+- **Copy/Paste Diagnostics Only:** Debug logs are stored in a bounded local ring buffer and exported only when you click **Copy Debug Logs**.
+- **Built-In Redaction:** Heuristic scrubbing removes tokens, signatures, cookies, API keys, tracking IDs (`did`/`uid`/`aid`/`sid`/`tcor`/`pid`), IPv4/IPv6 addresses, local file paths, extension IDs, and email addresses. Always review logs briefly before posting publicly.
+- **Permissions:** `@grant GM_getValue`, `GM_setValue`, `GM_addValueChangeListener`, `GM_removeValueChangeListener`, `GM_xmlhttpRequest`, `@connect *` (needed only so optional user-configured proxy URLs work). See [SECURITY.md](SECURITY.md).
+
+---
+
+## 🐛 Report a Bug
+
+Open a **[GitHub Issue](https://github.com/PlugPlayStudio/twitch-adblock/issues/new/choose)**:
+
+- For `v2.1.0`: use **[Bug Report (v2.1.0)](.github/ISSUE_TEMPLATE/bug-report.yml)**
+- For `v2.1.0-beta.1`: use **[Diagnostic Beta Bug Report](.github/ISSUE_TEMPLATE/beta-bug-report.yml)**
+- For security vulnerabilities: report privately via **[GitHub Security Advisories](https://github.com/PlugPlayStudio/twitch-adblock/security/advisories/new)**
+
+Include the build ID (e.g., `79ad9c0f39927dc1`), OS/device, browser + version, userscript manager + version, Twitch channel, steps to reproduce, and redacted output from **Copy Debug Logs**.
+
+---
+
+## ⚠️ Known Limitations
+
+- **No 100% Guarantee:** Twitch frequently changes SSAI ad delivery and player behavior; ads or playback interruptions can still occur.
+- **10 Open External Live Blockers:** Final live field verification on real Twitch ad opportunities remains open before formal public release approval (`P05-23`, `07.06.2`, `07.06.3`, `07.06.4-live`, `P07-TABLET-QUETTA`, `P07-NATIVE-FULLSCREEN`, `P07-PBP-SCENARIO-A-LIVE`, `P07-LIVE-ELIASN97-TIMELINE`, `P07-LIVE-ELIASN97-OVERLAYS`, `P07-LIVE-ELIASN97-COUNTER`).
+- **Real Extension Field Tests:** `GM_addValueChangeListener` cross-tab sync is verified with simulated adapters and native browser multi-tab tests; field checks inside installed Tampermonkey and Violentmonkey extensions remain pending.
+- **Simultaneous Dual-Tab Close:** Without transactional `IndexedDB`, a sub-millisecond race window remains if two tabs write simultaneously and both close immediately before reconciliation runs.
+- **QualityLock in Single-Rendition Fixture:** Verified in unit tests; multi-rendition live downgrade → Safe Mode exit → restore remains part of final live validation.
+- **Historical ~28.5 s Auto-Pause:** Did not recur in recent validation runs, but its original root cause remains unproven.
+
+---
+
+## 📋 Changelog
+
+See the full public release history in **[CHANGELOG.md](CHANGELOG.md)** and the detailed candidate notes in **[docs/release/RELEASE_NOTES_v2.1.0.md](docs/release/RELEASE_NOTES_v2.1.0.md)**.
+
+---
+
+## 🗺️ Roadmap
+
+- **Current (`v2.1.0`):** Published stable release (`79ad9c0f39927dc1`) with remaining documented live field checks.
+- **Next (`v2.1.1+` — Maintenance & Optimization):** Ongoing Twitch ad-delivery adaptations, community bug fixes, mobile/Quetta refinements, and optional performance optimizations.
+
+---
+
+## 🤝 Contributing
+
+Bug reports with redacted Copy/Paste debug logs, reproducible steps, and focused pull requests against clean production modules (`src/`, `backend/src/`) are welcome. Please do not commit secrets, personal logs, or manually edit generated userscript bundles (`userscript/*.user.js` are built via `npm run build`).
+
+---
+
+## ☕ Support
+
+If Twitch Adblock helps your viewing experience, you can support ongoing development on **[Buy Me a Coffee](https://buymeacoffee.com/giginotv)**.
 
 ---
 
 ## 🙏 Credits & Acknowledgments
 
-- Backup stream profile concepts and HLS playlist handling inspired by [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) (`vaft`).
+Backup stream profile concepts and HLS playlist handling inspired by [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) (`vaft`).
 
 ## 📄 License
 
-[MIT](LICENSE) © 2026 Plug&Play Studio
+[MIT](LICENSE) © 2026 PlugPlayStudio

@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "check": "node --check src/config.js && node --check src/cache.js && node --check src/proxyPool.js && node --check src/twitchClient.js && node --check src/server.js"
+    "check": "node --check src/config.js && node --check src/cache.js && node --check src/proxyPool.js && node --check src/twitchClient.js && node --check src/redaction.js && node --check src/server.js"
   },
   "engines": {
     "node": ">=20.0.0"

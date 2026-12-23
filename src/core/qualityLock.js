@@ -2,13 +2,29 @@
  * Prevents Twitch from downscaling stream quality when the browser tab is backgrounded.
  */
 export class QualityLock {
-  constructor({ logger }) {
+  /**
+   * @param {object} options
+   * @param {{ debug?: Function, warn?: Function }} [options.logger]
+   * @param {Document | null} [options.documentRef] Optional document reference for testing
+   */
+  constructor({ logger, documentRef } = {}) {
     this.logger = logger;
+    this.documentRef =
+      documentRef !== undefined ? documentRef : typeof document !== 'undefined' ? document : null;
+
     this.active = false;
     this.installed = false;
 
-    this.originalHiddenDescriptor = null;
-    this.originalVisibilityDescriptor = null;
+    this.hadOwnHidden = false;
+    this.ownHiddenDescriptor = null;
+    this.hiddenOverridden = false;
+
+    this.hadOwnVisibility = false;
+    this.ownVisibilityDescriptor = null;
+    this.visibilityOverridden = false;
+
+    this.visibilityListenerAdded = false;
+    this.webkitListenerAdded = false;
 
     this.visibilityBlocker = (event) => {
       if (!this.active) return;
@@ -16,73 +32,172 @@ export class QualityLock {
     };
   }
 
+  #hasPendingCleanup() {
+    return (
+      this.hiddenOverridden ||
+      this.visibilityOverridden ||
+      this.visibilityListenerAdded ||
+      this.webkitListenerAdded
+    );
+  }
+
   setEnabled(enabled) {
-    if (enabled === this.active) return;
-    this.active = Boolean(enabled);
+    const next = Boolean(enabled);
+    const pendingCleanup = this.#hasPendingCleanup();
 
-    if (typeof document === 'undefined') return;
-
-    if (this.active) {
-      this.#install();
-      this.logger.debug('QualityLock', 'Background quality forcelock enabled');
+    if (next) {
+      if (this.active && this.installed) return;
     } else {
-      this.#uninstall();
-      this.logger.debug('QualityLock', 'Background quality forcelock disabled');
+      if (!this.active && !this.installed && !pendingCleanup) return;
+    }
+
+    const doc = this.documentRef;
+    if (!doc) {
+      this.active = next;
+      return;
+    }
+
+    if (next) {
+      if (!this.active && pendingCleanup && !this.#restoreVisibility(doc)) {
+        this.active = false;
+        this.logger?.warn?.(
+          'QualityLock',
+          'Skipped re-install because previous visibility cleanup is still incomplete'
+        );
+        return;
+      }
+      const ok = this.#install(doc);
+      this.active = ok;
+      if (ok) {
+        this.logger?.debug?.('QualityLock', 'Background quality forcelock enabled');
+      }
+    } else {
+      this.active = false;
+      this.#uninstall(doc);
+      this.logger?.debug?.('QualityLock', 'Background quality forcelock disabled');
     }
   }
 
-  #install() {
-    if (this.installed) return;
+  #install(doc) {
+    if (this.installed) return true;
 
     try {
-      this.originalHiddenDescriptor =
-        Object.getOwnPropertyDescriptor(Document.prototype, 'hidden') ??
-        Object.getOwnPropertyDescriptor(document, 'hidden');
+      this.hadOwnHidden = Object.prototype.hasOwnProperty.call(doc, 'hidden');
+      this.ownHiddenDescriptor = this.hadOwnHidden
+        ? Object.getOwnPropertyDescriptor(doc, 'hidden') ?? null
+        : null;
 
-      this.originalVisibilityDescriptor =
-        Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState') ??
-        Object.getOwnPropertyDescriptor(document, 'visibilityState');
+      this.hadOwnVisibility = Object.prototype.hasOwnProperty.call(doc, 'visibilityState');
+      this.ownVisibilityDescriptor = this.hadOwnVisibility
+        ? Object.getOwnPropertyDescriptor(doc, 'visibilityState') ?? null
+        : null;
 
-      Object.defineProperty(document, 'hidden', {
+      if (this.ownHiddenDescriptor && this.ownHiddenDescriptor.configurable === false) {
+        throw new TypeError('document.hidden is non-configurable');
+      }
+      if (this.ownVisibilityDescriptor && this.ownVisibilityDescriptor.configurable === false) {
+        throw new TypeError('document.visibilityState is non-configurable');
+      }
+
+      Object.defineProperty(doc, 'hidden', {
         configurable: true,
         get: () => false,
       });
+      this.hiddenOverridden = true;
 
-      Object.defineProperty(document, 'visibilityState', {
+      Object.defineProperty(doc, 'visibilityState', {
         configurable: true,
         get: () => 'visible',
       });
+      this.visibilityOverridden = true;
 
-      document.addEventListener('visibilitychange', this.visibilityBlocker, true);
-      document.addEventListener('webkitvisibilitychange', this.visibilityBlocker, true);
+      doc.addEventListener('visibilitychange', this.visibilityBlocker, true);
+      this.visibilityListenerAdded = true;
+
+      doc.addEventListener('webkitvisibilitychange', this.visibilityBlocker, true);
+      this.webkitListenerAdded = true;
+
       this.installed = true;
+      return true;
     } catch (err) {
-      this.logger.warn('QualityLock', `Failed to install visibility override: ${err.message}`);
+      this.#restoreVisibility(doc);
+      this.logger?.warn?.('QualityLock', `Failed to install visibility override: ${err.message}`);
+      return false;
     }
   }
 
-  #uninstall() {
-    if (!this.installed) return;
+  #restoreVisibility(doc) {
+    const errors = [];
 
-    try {
-      if (this.originalHiddenDescriptor) {
-        Object.defineProperty(document, 'hidden', this.originalHiddenDescriptor);
-      } else {
-        delete document.hidden;
+    if (this.hiddenOverridden) {
+      try {
+        if (this.hadOwnHidden && this.ownHiddenDescriptor) {
+          Object.defineProperty(doc, 'hidden', this.ownHiddenDescriptor);
+        } else {
+          delete doc.hidden;
+        }
+        this.hiddenOverridden = false;
+        this.hadOwnHidden = false;
+        this.ownHiddenDescriptor = null;
+      } catch (err) {
+        errors.push(`hidden: ${err.message}`);
       }
-
-      if (this.originalVisibilityDescriptor) {
-        Object.defineProperty(document, 'visibilityState', this.originalVisibilityDescriptor);
-      } else {
-        delete document.visibilityState;
-      }
-
-      document.removeEventListener('visibilitychange', this.visibilityBlocker, true);
-      document.removeEventListener('webkitvisibilitychange', this.visibilityBlocker, true);
-    } catch (err) {
-      this.logger.warn('QualityLock', `Failed to restore visibility descriptors: ${err.message}`);
-    } finally {
-      this.installed = false;
     }
+
+    if (this.visibilityOverridden) {
+      try {
+        if (this.hadOwnVisibility && this.ownVisibilityDescriptor) {
+          Object.defineProperty(doc, 'visibilityState', this.ownVisibilityDescriptor);
+        } else {
+          delete doc.visibilityState;
+        }
+        this.visibilityOverridden = false;
+        this.hadOwnVisibility = false;
+        this.ownVisibilityDescriptor = null;
+      } catch (err) {
+        errors.push(`visibilityState: ${err.message}`);
+      }
+    }
+
+    if (this.visibilityListenerAdded) {
+      try {
+        doc.removeEventListener('visibilitychange', this.visibilityBlocker, true);
+        this.visibilityListenerAdded = false;
+      } catch (err) {
+        errors.push(`visibilitychange: ${err.message}`);
+      }
+    }
+
+    if (this.webkitListenerAdded) {
+      try {
+        doc.removeEventListener('webkitvisibilitychange', this.visibilityBlocker, true);
+        this.webkitListenerAdded = false;
+      } catch (err) {
+        errors.push(`webkitvisibilitychange: ${err.message}`);
+      }
+    }
+
+    this.installed = this.#hasPendingCleanup();
+
+    if (errors.length > 0) {
+      this.logger?.warn?.(
+        'QualityLock',
+        `Partial failure restoring visibility descriptors: ${errors.join('; ')}`
+      );
+      return false;
+    }
+    return true;
+  }
+
+  #uninstall(doc) {
+    if (!this.installed && !this.#hasPendingCleanup()) {
+      return;
+    }
+    this.#restoreVisibility(doc);
+  }
+
+  destroy() {
+    this.setEnabled(false);
+    return !this.installed && !this.#hasPendingCleanup();
   }
 }

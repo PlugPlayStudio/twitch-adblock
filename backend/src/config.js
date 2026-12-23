@@ -61,6 +61,7 @@ export const config = Object.freeze({
 
   requireApiKey,
   apiKey,
+  allowQueryApiKey: parseBoolean(process.env.ALLOW_QUERY_API_KEY, true),
 
   corsOrigins: Object.freeze(parseCsv(process.env.CORS_ORIGINS, DEFAULT_CORS_ORIGINS)),
 
