@@ -2,6 +2,37 @@
 
 All notable public changes to **PlugPlayStudio – Twitch Adblock** are documented in this file.
 
+## [2.1.1] – 2026-12-23 *(Stable Release — `aaf01136fe924b12`)*
+
+> **Official Stable Release.** Published on `main` replacing **`v2.1.0`** by explicit Product Owner release authorization (keeping the 10 external live validation blockers honestly documented). Artifact: `userscript/twitch-adblock.user.js` (`871036` bytes, SHA-256 `F33CAFBE8FA531FC69E60AA8B631E72409FDFE603B7BAED67572A89650798A33`), metadata: `userscript/twitch-adblock.meta.js` (`885` bytes, SHA-256 `12C2E230B7E525F2725DA399C8D8EB7A225ED05FF22CE2649A1BAE00F4CA78B0`). Rollback tags `v2.1.0` / `v2.0.2` and separate `beta` channel (`v2.1.0-beta.1`) remain preserved. `@namespace`, `@updateURL`, `@downloadURL`, and stored stats/settings remain unchanged.
+
+### ⚡ 11-Day Reliability & Memory-Leak Fix
+- **Fixed `51.6 MB` Promise-Chain Memory Leak in `ConfigStore.#scheduleLockedReconcile()`:** Replaced unbounded `.then()` snapshot chaining (which retained every `committedSnapshot` across rapid stat writes — `54.25 MB` after 1,000 ad breaks, `53.93 MB` even after `destroy()`) with coalesced single-flight lock reconciliation (`_reconcileQueued`) that resets `_pendingLockReconcile` on completion and teardown (`54.25 MB → 2.66 MB` retained after GC).
+- **Bounded Long-Lived Engine Maps/Sets & `mp4InitInfoCache` TTL:** Added FIFO bounds (`<= 64` / `<= 500`) to `recoveryContextKeysByMediaContext`, `postAdRecoveryGenerationByContext`, `postAdRecoveryMetaByContext`, `lastCleanMasterReacquireAtByContext`, `lastDeliveredCleanHandoffAtByContext`, `lastProcessedAdBreakKeyByContext`, and `adBreakSafeFallbackSeen`, plus a `60` s TTL and mismatch eviction on `mp4InitInfoCache`.
+- **Hardened `binary PTS unknown` Gating:** Rejects `elapsed-secs-only` fallback on active decoded timelines when `adjustedViaAnchor` was needed, `discontinuitySequence` differs, or a prior disjoint MSE timeline gap occurred in the same channel epoch.
+- **Immediate Honest Worker Fallback Status:** On async pre-ready Worker bootstrap failure, `interceptionMode` now flips immediately to `restricted-main-thread-only` on the 1st isolated Worker (instead of waiting for a 2nd failure). *(Browser sandbox note: unwrapped native Worker-internal `self.fetch()` cannot be intercepted by page-realm userscripts.)*
+
+### 🐛 Bug Fixes
+- **Recovery Coordinator Deadlock (`pbp-scenario-a` vs. `stall-guard`):** `#tryRecoverDisjointTimelineBuffer()` now claims ownership only immediately before mutating `video.currentTime` (bounded `2500` ms lease, released on failure), and `recovery-failed-side-preserved` immediately releases any ghost `pbp-scenario-a` lease so `stall-guard` is no longer blocked into spurious Safe Mode activation.
+- **9392s MSE Timeline Epoch Mismatch Protection:** Cross-profile binary MPEG-TS/fMP4 PTS probing now runs even when `#EXT-X-TWITCH-ELAPSED-SECS` reports matching broadcast uptime (hard-rejecting proven binary mismatches before MSE injection while keeping CORS/unavailable probes non-blocking as `elapsed-secs-only`). Profile cooldowns now also evict matching `verifiedPtsProfileCache` and pending `cleanMediaPreparationsByContext` entries.
+- **Scoped PTS Verification Cache & Honest Verification Labels:** `verifiedPtsProfileCache` keys now include `contextId`, container extensions, and `#EXT-X-MAP` init identities with a tightened `20` s TTL; handoffs accepted solely via `ELAPSED-SECS` when binary PTS is unavailable are explicitly tagged `elapsed-secs-only` rather than `verified`.
+- **Repeated Clean-Handoff Stall Detection:** Tracks consecutive clean-media deliveries on an actively playing (non-paused, non-user-paused, non-seeking) `<video>` element; after `>= 2` stalled repeat deliveries over `>= 3500` ms with zero `currentTime`/`decodedFrames` progress, the handoff is invalidated, its profile is cooled down, `decoder-stall` is recorded, and ad-blocking fallback continues while rotating candidates.
+- **Chromium Worker Bootstrap Isolation:** Calls `standardRuntimeCircuit.markFatal()` on the first pre-ready Worker bootstrap failure (fixing the previous no-op `markProbeFailed()` on first occurrence) and logs a redacted warning so retries pass through natively while main-thread `fetch`/`XHR` ad blocking remains active.
+- **Post-Seek Buffering Continuity:** `PlayerRegistry` now restarts an honest buffering observation (`post-seek-unready`) when `seeked` completes with `readyState < 3`.
+
+### 🧪 Testing & Validation (Local)
+- `npm run check`: `22/22 PASS`.
+- `npm test`: `411/411 PASS` (including 8 new targeted hotfix tests in `tests/hotfix-v210-gtimetv.test.js`).
+- `npm run test:backend`: `10/10 PASS`.
+- Real headless browser suites on `8c22e814aee00498` (`A960DC86…`):
+  - `ADR-020` 120s handoff validation: Chrome/159, Edge/159, Firefox/162 `PASS` (`0/0` transition drops, `Δ=0.000 pp`).
+  - Autonomous 10-step Safe Mode & Recovery E2E: Chrome/159, Edge/159, Firefox/162 `PASS` (`smEnter=true`, `smExit=true`, `adInSm=true`, `kick=false`, `122.237–122.293 s`).
+  - Cosmetic & Userscript validation: Chrome/159, Edge/159, Firefox/162 `22/22` + `14/14 PASS`.
+  - Controlled buffering/GAP benchmark: `firstFrameMs=36 ms` (`43 ms` on prior `24042286`), `totalBufferingMs=252 ms` (`264 ms`), `heapMB=5.5 MB` (`5.5 MB`).
+- Live Twitch validation (`gtimetv` and unconfirmed Reddit report) remains pending; all 10 existing external live release blockers stay documented.
+
+---
+
 ## [2.1.0] – 2026-12-23 *(Stable Release — `79ad9c0f39927dc1`)*
 
 > **Major Stability & Playback Update.** Public stable release replacing **`v2.0.2`** on `main`. Artifact: `userscript/twitch-adblock.user.js` (`857765` bytes, SHA-256 `4FAF6C3750A8A6CD3ECA91FD0D1303C63C027E0FC2181B782259BCD61AFB1DE0`), metadata: `userscript/twitch-adblock.meta.js` (`885` bytes, SHA-256 `F7334430DECC581657ADADA0BFFFB22F5A50AD95F9C4D34AF930E3C477B19E0F`). Rollback tag `v2.0.2` and separate `beta` channel (`v2.1.0-beta.1`) remain preserved.

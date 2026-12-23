@@ -670,6 +670,7 @@ export class ConfigStore {
     this._lastStatsSerialized = null;
     this._lastLocalCommittedStats = null;
     this._pendingLockReconcile = Promise.resolve();
+    this._reconcileQueued = false;
     this._storageSyncCleanup = null;
     this._gmStatsListenerId = null;
     this._broadcastChannel = null;
@@ -731,11 +732,16 @@ export class ConfigStore {
       : committedSnapshot;
     const locks = typeof navigator !== 'undefined' ? navigator?.locks : null;
     if (!locks || typeof locks.request !== 'function') return;
-    const nextTask = this._pendingLockReconcile.then(() =>
-      locks.request(STATS_LOCK_NAME, { mode: 'exclusive' }, () => {
+    if (this._reconcileQueued) return;
+    this._reconcileQueued = true;
+    const run = () => {
+      this._reconcileQueued = false;
+      const local = this._lastLocalCommittedStats;
+      if (!local) return undefined;
+      return locks.request(STATS_LOCK_NAME, { mode: 'exclusive' }, () => {
         const stored = this.getStats();
-        const local = this._lastLocalCommittedStats || committedSnapshot;
-        const merged = mergeStats(stored, local);
+        const latestLocal = this._lastLocalCommittedStats || local;
+        const merged = mergeStats(stored, latestLocal);
         const storedStr = JSON.stringify(stored);
         const mergedStr = JSON.stringify(merged);
         if (mergedStr !== storedStr) {
@@ -744,14 +750,22 @@ export class ConfigStore {
           this.#emitBroadcast(merged);
           // Only notify subscribers if the merged state differs from our own latest local commit
           // (avoids regressing an already-advanced in-memory status with an older queued commit).
-          if (mergedStr !== JSON.stringify(local)) {
+          if (mergedStr !== JSON.stringify(latestLocal)) {
             this.#notifyStatsSubscribers(merged);
           }
         }
+      });
+    };
+    const nextTask = this._pendingLockReconcile
+      .then(run, run)
+      .catch(() => {
+        // Web Locks unsupported or aborted in restricted context; sync write already persisted.
       })
-    ).catch(() => {
-      // Web Locks unsupported or aborted in restricted context; sync write already persisted.
-    });
+      .finally(() => {
+        if (this._pendingLockReconcile === nextTask) {
+          this._pendingLockReconcile = Promise.resolve();
+        }
+      });
     this._pendingLockReconcile = nextTask;
   }
 
@@ -834,6 +848,9 @@ export class ConfigStore {
       try { this._broadcastChannel.close(); } catch { /* ignore */ }
       this._broadcastChannel = null;
     }
+    this._reconcileQueued = false;
+    this._pendingLockReconcile = Promise.resolve();
+    this._lastLocalCommittedStats = null;
     this.listeners.clear();
     this.statsListeners.clear();
   }

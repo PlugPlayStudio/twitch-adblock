@@ -1185,12 +1185,22 @@ export function installHooks({ pageWindow, configStore, engine, logger, now = Da
         };
         const onError = (event) => {
           if (!bootstrapReady) {
-            standardRuntimeCircuit.markProbeFailed(urlString, runtimeScope);
+            // Isolate the failing worker URL immediately so the next spawn bypasses
+            // wrapping instead of killing a second live player worker.
+            standardRuntimeCircuit.markFatal(urlString, runtimeScope);
+            if (!reportedRestricted) {
+              reportedRestricted = true;
+              engine.setInterceptionMode?.('restricted-main-thread-only');
+            }
             cleanupBlob();
             if (!countedFailure) {
               countedFailure = true;
               recordStandardFailure();
             }
+            const scheme = urlString.startsWith('blob:') ? 'blob:' : urlString.startsWith('data:') ? 'data:' : 'url';
+            logger.warn('Hooks', `Wrapped Worker bootstrap failed before ready (${scheme}); isolating source for native passthrough`, {
+              message: String(event?.message || event?.error?.message || 'bootstrap-error').slice(0, 160),
+            });
             try {
               worker?.terminate?.();
             } catch {
@@ -1231,7 +1241,7 @@ export function installHooks({ pageWindow, configStore, engine, logger, now = Da
 
           attachOwnedWorkerBridge(worker);
         } catch (err) {
-          standardRuntimeCircuit.markProbeFailed(urlString, runtimeScope);
+          standardRuntimeCircuit.markFatal(urlString, runtimeScope);
           cleanupBlob();
           if (worker) {
             worker.removeEventListener?.('error', onError);

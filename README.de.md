@@ -5,17 +5,17 @@
 <p><strong>1-Klick-Twitch-Adblock-Userscript für Tampermonkey &amp; Violentmonkey — kein Server erforderlich.</strong></p>
 
 <p>
-  <a href="https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-0a84ff?style=for-the-badge" alt="Release v2.1.0" /></a>
-  <a href="https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js"><img src="https://img.shields.io/badge/stable-v2.1.0-2ea44f?style=for-the-badge" alt="Stable v2.1.0" /></a>
+  <a href="https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.1.1"><img src="https://img.shields.io/badge/release-v2.1.1-0a84ff?style=for-the-badge" alt="Release v2.1.1" /></a>
+  <a href="https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js"><img src="https://img.shields.io/badge/stable-v2.1.1-2ea44f?style=for-the-badge" alt="Stable v2.1.1" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6e7681?style=for-the-badge" alt="Lizenz MIT" /></a>
   <img src="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox%20%7C%20Brave-8957e5?style=for-the-badge" alt="Browser" />
-  <img src="https://img.shields.io/badge/core%20tests-403%2F403%20PASS-2ea44f?style=for-the-badge" alt="Core-Tests 403/403 PASS" />
+  <img src="https://img.shields.io/badge/core%20tests-416%2F416%20PASS-2ea44f?style=for-the-badge" alt="Core-Tests 416/416 PASS" />
 </p>
 
 <p>
   🇬🇧 <a href="README.md">English</a> &nbsp;|&nbsp; 🇩🇪 <strong>Deutsch</strong> &nbsp;|&nbsp;
   <a href="CHANGELOG.md">Changelog</a> &nbsp;|&nbsp;
-  <a href="docs/release/RELEASE_NOTES_v2.1.0.md">v2.1.0 Release Notes</a> &nbsp;|&nbsp;
+  <a href="docs/release/RELEASE_NOTES_v2.1.1.md">v2.1.1 Release Notes</a> &nbsp;|&nbsp;
   <a href="SECURITY.md">Sicherheit</a> &nbsp;|&nbsp;
   <a href="https://buymeacoffee.com/giginotv">☕ Unterstützen</a>
 </p>
@@ -36,8 +36,8 @@
 
 | Kanal | Version | Installationslink | Status |
 | :--- | :--- | :--- | :--- |
-| **Stable (`main`)** | `v2.1.0` (`79ad9c0f39927dc1`) | [Stable installieren (`twitch-adblock.user.js`)](https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js) | Aktuelle öffentliche Stable-Version |
-| **Vorherige Stable** | `v2.0.2` | [GitHub-Tag `v2.0.2`](https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.0.2) | Rollback-Ziel |
+| **Stable (`main`)** | `v2.1.1` (`aaf01136fe924b12`) | [Stable installieren (`twitch-adblock.user.js`)](https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js) | Aktuelle öffentliche Stable-Version |
+| **Vorherige Stable** | `v2.1.0` | [GitHub-Tag `v2.1.0`](https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.1.0) | Rollback-Ziel (`v2.0.2` ebenfalls erhalten) |
 | **Diagnose-Beta (`beta`)** | `v2.1.0-beta.1` | [Beta installieren (`twitch-adblock-beta.user.js`)](https://raw.githubusercontent.com/PlugPlayStudio/twitch-adblock/beta/userscript/twitch-adblock-beta.user.js) | Separater experimenteller Diagnose-Kanal |
 
 4. Öffne einen beliebigen Livestream auf `https://www.twitch.tv/` und klicke auf die schwebende **Adblock**-Pill.

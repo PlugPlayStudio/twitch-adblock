@@ -5,17 +5,17 @@
 <p><strong>1-click Twitch adblock userscript for Tampermonkey &amp; Violentmonkey — no server required.</strong></p>
 
 <p>
-  <a href="https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-0a84ff?style=for-the-badge" alt="Release v2.1.0" /></a>
-  <a href="https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js"><img src="https://img.shields.io/badge/stable-v2.1.0-2ea44f?style=for-the-badge" alt="Stable v2.1.0" /></a>
+  <a href="https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.1.1"><img src="https://img.shields.io/badge/release-v2.1.1-0a84ff?style=for-the-badge" alt="Release v2.1.1" /></a>
+  <a href="https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js"><img src="https://img.shields.io/badge/stable-v2.1.1-2ea44f?style=for-the-badge" alt="Stable v2.1.1" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6e7681?style=for-the-badge" alt="License MIT" /></a>
   <img src="https://img.shields.io/badge/browsers-Chrome%20%7C%20Edge%20%7C%20Firefox%20%7C%20Brave-8957e5?style=for-the-badge" alt="Browsers" />
-  <img src="https://img.shields.io/badge/core%20tests-403%2F403%20PASS-2ea44f?style=for-the-badge" alt="Core Tests 403/403 PASS" />
+  <img src="https://img.shields.io/badge/core%20tests-416%2F416%20PASS-2ea44f?style=for-the-badge" alt="Core Tests 416/416 PASS" />
 </p>
 
 <p>
   🇬🇧 <strong>English</strong> &nbsp;|&nbsp; 🇩🇪 <a href="README.de.md">Deutsch</a> &nbsp;|&nbsp;
   <a href="CHANGELOG.md">Changelog</a> &nbsp;|&nbsp;
-  <a href="docs/release/RELEASE_NOTES_v2.1.0.md">v2.1.0 Release Notes</a> &nbsp;|&nbsp;
+  <a href="docs/release/RELEASE_NOTES_v2.1.1.md">v2.1.1 Release Notes</a> &nbsp;|&nbsp;
   <a href="SECURITY.md">Security</a> &nbsp;|&nbsp;
   <a href="https://buymeacoffee.com/giginotv">☕ Support</a>
 </p>
@@ -36,8 +36,8 @@
 
 | Channel | Version | Install Link | Status |
 | :--- | :--- | :--- | :--- |
-| **Stable (`main`)** | `v2.1.0` (`79ad9c0f39927dc1`) | [Install Stable (`twitch-adblock.user.js`)](https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js) | Current public stable release |
-| **Previous Stable** | `v2.0.2` | [GitHub Tag `v2.0.2`](https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.0.2) | Rollback target |
+| **Stable (`main`)** | `v2.1.1` (`aaf01136fe924b12`) | [Install Stable (`twitch-adblock.user.js`)](https://github.com/PlugPlayStudio/twitch-adblock/raw/main/userscript/twitch-adblock.user.js) | Current public stable release |
+| **Previous Stable** | `v2.1.0` | [GitHub Tag `v2.1.0`](https://github.com/PlugPlayStudio/twitch-adblock/releases/tag/v2.1.0) | Rollback target (`v2.0.2` also kept) |
 | **Diagnostic Beta (`beta`)** | `v2.1.0-beta.1` | [Install Beta (`twitch-adblock-beta.user.js`)](https://raw.githubusercontent.com/PlugPlayStudio/twitch-adblock/beta/userscript/twitch-adblock-beta.user.js) | Separate experimental diagnostic channel |
 
 4. Open any live stream on `https://www.twitch.tv/` and click the floating **Adblock** pill.
@@ -217,13 +217,23 @@ npm run build
 
 ## 🐛 Report a Bug
 
-Open a **[GitHub Issue](https://github.com/PlugPlayStudio/twitch-adblock/issues/new/choose)**:
+Open a **[GitHub Issue](https://github.com/PlugPlayStudio/twitch-adblock/issues)**:
 
-- For `v2.1.0`: use **[Bug Report (v2.1.0)](.github/ISSUE_TEMPLATE/bug-report.yml)**
+- For `v2.1.1`: use **[Bug Report (v2.1.1)](.github/ISSUE_TEMPLATE/bug-report.yml)**
 - For `v2.1.0-beta.1`: use **[Diagnostic Beta Bug Report](.github/ISSUE_TEMPLATE/beta-bug-report.yml)**
 - For security vulnerabilities: report privately via **[GitHub Security Advisories](https://github.com/PlugPlayStudio/twitch-adblock/security/advisories/new)**
 
-Include the build ID (e.g., `79ad9c0f39927dc1`), OS/device, browser + version, userscript manager + version, Twitch channel, steps to reproduce, and redacted output from **Copy Debug Logs**.
+Please include:
+- Browser & browser version
+- Operating system or device
+- Userscript manager & version
+- Twitch Adblock version (`2.1.1`) & Build ID (`aaf01136fe924b12`)
+- Affected Twitch channel
+- Description of the problem & steps to reproduce
+- Screenshot (if possible)
+- Redacted debug logs via **Copy Debug Logs**
+
+> **Tip:** Enable **Debug Logging** before reproducing the issue, copy the logs **immediately after** the error occurs (before reloading or switching channels), and check them for sensitive info before posting publicly. Zero automatic telemetry or uploads.
 
 ---
 

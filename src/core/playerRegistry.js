@@ -271,9 +271,14 @@ export class PlayerRegistry {
         totalCancelledBufferingMs: entry.totalCancelledBufferingMs,
       });
     };
+    const onSeeked = () => {
+      if (entry.bufferingStartedAt !== null || entry.lastBufferingOutcome !== 'seeking') return;
+      if (videoEl.paused || videoEl.seeking || videoEl.ended || Number(videoEl.readyState || 0) >= 3) return;
+      onBuffering({ type: 'post-seek-unready' });
+    };
     const listeners = [
       ['waiting', onBuffering], ['stalled', onBuffering], ['playing', onPlayback], ['timeupdate', onPlayback],
-      ['pause', onInterrupted], ['seeking', onInterrupted], ['ended', onInterrupted],
+      ['pause', onInterrupted], ['seeking', onInterrupted], ['seeked', onSeeked], ['ended', onInterrupted],
     ];
     for (const [type, listener] of listeners) videoEl.addEventListener?.(type, listener);
     entry.bufferListeners = listeners;

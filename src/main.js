@@ -7,8 +7,8 @@ import { CosmeticAdFilter } from './core/cosmeticFilter.js';
 import { mountLiquidGlassUI } from './ui/LiquidGlassUI.js';
 import { LifecycleScope } from './core/lifecycle.js';
 
-const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.1.0';
-const INTERNAL_DEV_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.1.0';
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.1.1';
+const INTERNAL_DEV_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.1.1';
 const RELEASE_CHANNEL = typeof __RELEASE_CHANNEL__ === 'string' ? __RELEASE_CHANNEL__ : 'dev';
 const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'development';
 const activeApplicationRuntimes = new WeakMap();

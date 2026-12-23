@@ -19,7 +19,7 @@ const metaOutFile = path.join(
   'userscript',
   isBeta ? 'twitch-adblock-beta.meta.js' : 'twitch-adblock.meta.js'
 );
-const appVersion = isBeta ? '2.1.0-beta.1' : '2.1.0';
+const appVersion = isBeta ? '2.1.0-beta.1' : '2.1.1';
 const releaseChannel = isBeta ? 'beta' : 'dev';
 
 const USERSCRIPT_HEADER = isBeta
@@ -43,7 +43,7 @@ const USERSCRIPT_HEADER = isBeta
   : `// ==UserScript==
 // @name         Twitch Adblock
 // @namespace    https://github.com/PlugPlayStudio/twitch-adblock
-// @version      2.1.0
+// @version      2.1.1
 // @description  Blocks Twitch pre-roll and mid-roll ads via optional manifest proxy, local multi-profile waterfall, strict segment filtering, and quality forcelock.
 // @author       PlugPlayStudio
 // @match        *://*.twitch.tv/*

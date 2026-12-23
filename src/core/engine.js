@@ -1083,6 +1083,7 @@ export class AdblockEngine {
     this.mp4InitInfoCache = new Map();
     this.verifiedPtsProfileCache = new Map();
     this.lastDeliveredCleanHandoffAtByContext = new Map();
+    this.handoffProgressByContext = new Map();
     this.recoveryOwnerByVideo = new WeakMap();
     this.#installPauseDiagnostics();
 
@@ -1720,6 +1721,8 @@ export class AdblockEngine {
         recoveryId: recovery.id, mainPlayerId: recovery.mainPlayerId, sidePlayerId: recovery.sidePlayerId, ...extra,
       });
     } else if (nextPhase === 'recovery-failed-side-preserved') {
+      const mainEl = this.playerRegistry?.getPlayer?.(recovery.mainPlayerId)?.element || null;
+      this.#releaseRecoveryOwner(mainEl, 'pbp-scenario-a');
       this.logger.warn('Engine', 'PbP Scenario A recovery failed', {
         recoveryId: recovery.id, from: prevPhase, mainPlayerId: recovery.mainPlayerId,
         sidePlayerId: recovery.sidePlayerId, reason: extra.reason || 'unknown',
@@ -1920,25 +1923,31 @@ export class AdblockEngine {
     const cur = this.recoveryOwnerByVideo.get(video);
     const reqPriority = RECOVERY_OWNER_PRIORITY[owner] ?? 0;
     if (cur && cur.epoch === this.channelEpoch && now < cur.expiresAt && cur.owner !== owner) {
-      const curPriority = RECOVERY_OWNER_PRIORITY[cur.owner] ?? 0;
-      if (reqPriority < curPriority) {
-        const wdKey = this.#getWatchdogContextKey(contextId);
-        const conflictResult = this.recoveryManager.recordRecoveryConflict({
-          contextId: wdKey,
-          channelEpoch: this.channelEpoch,
-          requestedOwner: owner,
-          activeOwner: cur.owner,
-          now,
-        });
-        this.#syncWatchdogStatus();
-        this.logger.debug('Engine', 'Recovery action deferred (owned by higher-priority coordinator)', {
-          requestedOwner: owner,
-          activeOwner: cur.owner,
-          contextId,
-          remainingLeaseMs: Math.max(0, cur.expiresAt - now),
-          safeModeActive: conflictResult.safeModeActive,
-        });
-        return false;
+      // A Scenario A recovery that already failed and preserved the side player
+      // must never hold a ghost lease that blocks stall-guard or triggers Safe Mode.
+      if (cur.owner === 'pbp-scenario-a' && this.pbpScenarioARecovery?.phase === 'recovery-failed-side-preserved') {
+        this.recoveryOwnerByVideo.delete(video);
+      } else {
+        const curPriority = RECOVERY_OWNER_PRIORITY[cur.owner] ?? 0;
+        if (reqPriority < curPriority) {
+          const wdKey = this.#getWatchdogContextKey(contextId);
+          const conflictResult = this.recoveryManager.recordRecoveryConflict({
+            contextId: wdKey,
+            channelEpoch: this.channelEpoch,
+            requestedOwner: owner,
+            activeOwner: cur.owner,
+            now,
+          });
+          this.#syncWatchdogStatus();
+          this.logger.debug('Engine', 'Recovery action deferred (owned by higher-priority coordinator)', {
+            requestedOwner: owner,
+            activeOwner: cur.owner,
+            contextId,
+            remainingLeaseMs: Math.max(0, cur.expiresAt - now),
+            safeModeActive: conflictResult.safeModeActive,
+          });
+          return false;
+        }
       }
     }
     this.recoveryOwnerByVideo.set(video, {
@@ -2149,7 +2158,7 @@ export class AdblockEngine {
       nextSession = Math.max(0, nextSession - 1);
       this.sessionAdsBlockedCount = nextSession;
     }
-    this.adBreakSafeFallbackSeen.add(adBreakKey);
+    this.#addBoundedSetEntry(this.adBreakSafeFallbackSeen, adBreakKey, 500);
     if (this.refutedAdBreakIds.size >= 500) {
       this.refutedAdBreakIds.delete(this.refutedAdBreakIds.values().next().value);
     }
@@ -2194,7 +2203,7 @@ export class AdblockEngine {
     if (this.blockedAdBreakIds.has(adBreakKey)) {
       return this.#refuteAdBreakSuppressed(adBreakKey, reason, details);
     }
-    this.adBreakSafeFallbackSeen.add(adBreakKey);
+    this.#addBoundedSetEntry(this.adBreakSafeFallbackSeen, adBreakKey, 500);
     if (this.failedAdBreakIds.has(adBreakKey)) return false;
     if (this.failedAdBreakIds.size >= 500) {
       this.failedAdBreakIds.delete(this.failedAdBreakIds.values().next().value);
@@ -2364,9 +2373,6 @@ export class AdblockEngine {
     }
 
     const owner = this.#inferRecoveryOwner(context);
-    if (!this.#claimRecoveryOwner(video, owner, ctxId)) {
-      return false;
-    }
 
     const currentTime = Number(video.currentTime);
     if (!Number.isFinite(currentTime) || currentTime < 0) return false;
@@ -2431,6 +2437,20 @@ export class AdblockEngine {
     const now = Date.now();
     const lastAttemptAt = this.disjointResyncAttemptedByKey.get(gapKey) || 0;
     if (now - lastAttemptAt < CLEAN_MASTER_PROFILE_COOLDOWN_MS) return false;
+
+    // Claim ownership ONLY immediately before mutating video.currentTime so
+    // rejected preconditions never leave behind a ghost lease blocking stall-guard.
+    const prevOwnerEntry = this.recoveryOwnerByVideo.get(video);
+    const hadSameOwner = Boolean(
+      prevOwnerEntry &&
+      prevOwnerEntry.epoch === this.channelEpoch &&
+      now < prevOwnerEntry.expiresAt &&
+      prevOwnerEntry.owner === owner
+    );
+    if (!this.#claimRecoveryOwner(video, owner, ctxId, Math.min(RECOVERY_OWNER_LEASE_MS, 2500))) {
+      return false;
+    }
+
     if (this.disjointResyncAttemptedByKey.size >= 64) {
       const oldestKey = this.disjointResyncAttemptedByKey.keys().next().value;
       if (oldestKey !== undefined) this.disjointResyncAttemptedByKey.delete(oldestKey);
@@ -2441,6 +2461,7 @@ export class AdblockEngine {
     try {
       video.currentTime = target;
     } catch {
+      if (!hadSameOwner) this.#releaseRecoveryOwner(video, owner);
       return false;
     }
     this.logger.warn('Engine', 'Disjoint MSE timeline buffer resync attempted', {
@@ -3338,6 +3359,7 @@ export class AdblockEngine {
     this.mp4InitInfoCache.clear();
     this.verifiedPtsProfileCache.clear();
     this.lastDeliveredCleanHandoffAtByContext.clear();
+    this.handoffProgressByContext.clear();
     this.recoveryManager.clear();
     this.#detachStallVideoListeners();
     this.stallPlayRejected = false;
@@ -4256,8 +4278,16 @@ export class AdblockEngine {
         // so the engine rotates to another candidate instead of repeating a multi-minute PTS jump.
         if (brokenHandoff.profileId && brokenHandoff.profileId !== 'proxy') {
           this.contaminatedProfileCooldowns.set(brokenHandoff.profileId, now + CLEAN_MASTER_PROFILE_COOLDOWN_MS);
+          this.#clearVerifiedPtsCacheForProfile(brokenHandoff.channel, brokenHandoff.epoch, brokenHandoff.profileId);
         }
-        if (ctxId) this.verifiedCleanMediaHandoffsByContext.delete(ctxId);
+        if (ctxId) {
+          this.verifiedCleanMediaHandoffsByContext.delete(ctxId);
+          this.cleanMediaPreparationsByContext.delete(ctxId);
+          this.handoffProgressByContext.delete(ctxId);
+        } else {
+          this._legacyCleanMediaPreparationInFlight = null;
+          this.handoffProgressByContext.delete('__legacy__');
+        }
         if (this.verifiedCleanMediaHandoff === brokenHandoff) this.verifiedCleanMediaHandoff = null;
         const tlKey = this.#getWatchdogContextKey(ctxId);
         if (tlKey) {
@@ -4955,6 +4985,93 @@ export class AdblockEngine {
     }, 1000);
   }
 
+  #setBoundedMapEntry(map, key, value, max = 64) {
+    if (!map) return;
+    if (!map.has(key) && map.size >= max) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+    map.set(key, value);
+  }
+
+  #addBoundedSetEntry(set, value, max = 500) {
+    if (!set) return;
+    if (!set.has(value) && set.size >= max) {
+      const oldest = set.values().next().value;
+      if (oldest !== undefined) set.delete(oldest);
+    }
+    set.add(value);
+  }
+
+  #clearVerifiedPtsCacheForProfile(channel, epoch, profileId) {
+    if (!channel || epoch == null || !profileId) return;
+    const prefix = `${channel}|${epoch}|${profileId}|`;
+    for (const key of [...this.verifiedPtsProfileCache.keys()]) {
+      if (key.startsWith(prefix)) {
+        this.verifiedPtsProfileCache.delete(key);
+      }
+    }
+    // Evict cached fMP4 init metadata on proven timeline mismatch so stale
+    // timescale entries cannot survive across CDN/epoch shifts over long runs.
+    this.mp4InitInfoCache.clear();
+  }
+
+  #recordAndCheckCleanHandoffProgress(contextId, { channel, epoch, profileId, cleanMediaUrl, video, now = Date.now() } = {}) {
+    if (!video || !cleanMediaUrl || video.isConnected === false) return { stalled: false };
+    const slotKey = contextId || '__legacy__';
+    const entry = this.playerRegistry?.getPlayerByElement?.(video);
+    if (entry?.userPaused === true || entry?.classification === 'pbp-side') return { stalled: false };
+    if (video.paused || video.seeking || video.error) return { stalled: false };
+    const curTime = Number(video.currentTime);
+    if (!Number.isFinite(curTime) || curTime < 0) return { stalled: false };
+    const readyState = Number(video.readyState || 0);
+    if (readyState < 1) return { stalled: false };
+    const curFrames = this.#getDecodedFrameCount(video);
+    const handoffKey = `${channel || ''}|${epoch}|${profileId || ''}|${normalizePlaylistIdentity(cleanMediaUrl)}`;
+    const prev = this.handoffProgressByContext.get(slotKey);
+    if (!prev || prev.handoffKey !== handoffKey || prev.video !== video) {
+      if (this.handoffProgressByContext.size >= 32) {
+        this.handoffProgressByContext.delete(this.handoffProgressByContext.keys().next().value);
+      }
+      this.handoffProgressByContext.set(slotKey, {
+        handoffKey,
+        profileId: profileId || null,
+        cleanMediaUrl,
+        video,
+        baselineTime: curTime,
+        baselineFrames: curFrames,
+        firstDeliveredAt: now,
+        lastDeliveredAt: now,
+        deliveries: 1,
+        noProgressDeliveries: 0,
+      });
+      return { stalled: false, deliveries: 1, noProgressDeliveries: 0 };
+    }
+    prev.deliveries += 1;
+    prev.lastDeliveredAt = now;
+    const timeAdvanced = curTime > prev.baselineTime + 0.05;
+    const framesAvailable = curFrames !== null && prev.baselineFrames !== null;
+    const framesAdvanced = framesAvailable ? curFrames > prev.baselineFrames : true;
+    if (timeAdvanced && framesAdvanced) {
+      prev.baselineTime = curTime;
+      prev.baselineFrames = curFrames;
+      prev.firstDeliveredAt = now;
+      prev.noProgressDeliveries = 0;
+      return { stalled: false, progressed: true, deliveries: prev.deliveries, noProgressDeliveries: 0 };
+    }
+    prev.noProgressDeliveries += 1;
+    const elapsedMs = Math.max(0, now - prev.firstDeliveredAt);
+    const stalled = prev.noProgressDeliveries >= 2 && elapsedMs >= 3500;
+    return {
+      stalled,
+      deliveries: prev.deliveries,
+      noProgressDeliveries: prev.noProgressDeliveries,
+      elapsedMs,
+      currentTime: Number(curTime.toFixed(6)),
+      decodedFrames: curFrames,
+    };
+  }
+
   #hasCurrentVerifiedCleanHandoff(now = Date.now(), contextId = null) {
     const handoff = contextId ? this.#getVerifiedHandoff(contextId) : this.verifiedCleanMediaHandoff;
     const cfg = this.configStore.get();
@@ -4984,7 +5101,11 @@ export class AdblockEngine {
   async #fetchMp4InitTrackInfo(initMapUrl, signal) {
     if (!initMapUrl) return { status: 'missing-fmp4-timescale', trackInfo: null };
     if (this.mp4InitInfoCache.has(initMapUrl)) {
-      return { status: 'ok', trackInfo: this.mp4InitInfoCache.get(initMapUrl) };
+      const cachedInit = this.mp4InitInfoCache.get(initMapUrl);
+      if (cachedInit && typeof cachedInit === 'object' && cachedInit.expiresAt > Date.now() && cachedInit.info) {
+        return { status: 'ok', trackInfo: cachedInit.info };
+      }
+      this.mp4InitInfoCache.delete(initMapUrl);
     }
     const controller = new AbortController();
     let timer = null;
@@ -5021,7 +5142,7 @@ export class AdblockEngine {
         const oldest = this.mp4InitInfoCache.keys().next().value;
         if (oldest !== undefined) this.mp4InitInfoCache.delete(oldest);
       }
-      this.mp4InitInfoCache.set(initMapUrl, info);
+      this.mp4InitInfoCache.set(initMapUrl, { expiresAt: Date.now() + 60_000, info });
       return { status: 'ok', trackInfo: info };
     } catch (err) {
       if (err?.message === 'init-probe-timeout') return { status: 'timeout', trackInfo: null };
@@ -5138,19 +5259,7 @@ export class AdblockEngine {
     }
   }
 
-  async #probeCrossProfilePtsCompatibility(primaryUrl, parsedPrimary, cleanUrl, parsedClean, signal, { channel = null, epoch = null, profileId = null } = {}) {
-    const pDisc = parsedPrimary?.discontinuitySequence ?? 'x';
-    const cDisc = parsedClean?.discontinuitySequence ?? 'x';
-    const profileKey = channel && epoch !== null && profileId
-      ? `${channel}|${epoch}|${profileId}|pD:${pDisc}|cD:${cDisc}|${normalizePlaylistIdentity(primaryUrl)}|${normalizePlaylistIdentity(cleanUrl)}`
-      : null;
-    if (profileKey) {
-      const cached = this.verifiedPtsProfileCache.get(profileKey);
-      if (cached && cached.expiresAt > Date.now()) {
-        return { status: 'compatible', verification: 'cached-profile-verified', ...cached.meta };
-      }
-      if (cached) this.verifiedPtsProfileCache.delete(profileKey);
-    }
+  async #probeCrossProfilePtsCompatibility(primaryUrl, parsedPrimary, cleanUrl, parsedClean, signal, { channel = null, epoch = null, profileId = null, contextId = null } = {}) {
     const pIdx = parsedPrimary?.segments?.findIndex((s) => !s.isAd) ?? -1;
     const primaryIndex = pIdx >= 0 ? pIdx : 0;
     const pSeg = parsedPrimary?.segments?.[primaryIndex] || null;
@@ -5167,6 +5276,19 @@ export class AdblockEngine {
     const cMapTag = cExt === 'ts' ? null : getEffectiveSegmentTag(parsedClean, 0, '#EXT-X-MAP:');
     const pInitUrl = pMapTag ? extractMapInfo(pMapTag, primaryUrl)?.uri || null : null;
     const cInitUrl = cMapTag ? extractMapInfo(cMapTag, cleanUrl)?.uri || null : null;
+
+    const pDisc = parsedPrimary?.discontinuitySequence ?? 'x';
+    const cDisc = parsedClean?.discontinuitySequence ?? 'x';
+    const profileKey = channel && epoch !== null && profileId
+      ? `${channel}|${epoch}|${profileId}|ctx:${contextId || 'legacy'}|pD:${pDisc}|cD:${cDisc}|pE:${pExt}|cE:${cExt}|pI:${pInitUrl || ''}|cI:${cInitUrl || ''}|${normalizePlaylistIdentity(primaryUrl)}|${normalizePlaylistIdentity(cleanUrl)}`
+      : null;
+    if (profileKey) {
+      const cached = this.verifiedPtsProfileCache.get(profileKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return { status: 'compatible', verification: 'cached-profile-verified', ...cached.meta };
+      }
+      if (cached) this.verifiedPtsProfileCache.delete(profileKey);
+    }
 
     const [pProbe, cProbe] = await Promise.all([
       this.#probeSegmentPtsSeconds(pResolved, pExt, pInitUrl, signal),
@@ -5255,7 +5377,7 @@ export class AdblockEngine {
       if (this.verifiedPtsProfileCache.size >= 64) {
         this.verifiedPtsProfileCache.delete(this.verifiedPtsProfileCache.keys().next().value);
       }
-      this.verifiedPtsProfileCache.set(profileKey, { expiresAt: Date.now() + 60_000, meta });
+      this.verifiedPtsProfileCache.set(profileKey, { expiresAt: Date.now() + 20_000, meta });
     }
     return { status: 'compatible', verification: 'binary-pts-verified', ...meta };
   }
@@ -6037,12 +6159,12 @@ export class AdblockEngine {
       });
       if (token) {
         this.recoveryTokens.set(recoveryContextId, token);
-        if (resolvedContextId) this.recoveryContextKeysByMediaContext.set(resolvedContextId, recoveryContextId);
+        if (resolvedContextId) this.#setBoundedMapEntry(this.recoveryContextKeysByMediaContext, resolvedContextId, recoveryContextId, 64);
       }
     }
 
     const generation = contextId ? (this.postAdRecoveryGenerationByContext.get(contextId) || 0) + 1 : ++this.recoveryGeneration;
-    if (contextId) this.postAdRecoveryGenerationByContext.set(contextId, generation);
+    if (contextId) this.#setBoundedMapEntry(this.postAdRecoveryGenerationByContext, contextId, generation, 64);
     const initialInContainer = Boolean(
       initialVideo?.closest?.('[data-a-target="video-player"], .video-player')
     );
@@ -6345,7 +6467,7 @@ export class AdblockEngine {
       const prevCtxTimer = this.postAdRecoveryTimersByContext.get(resolvedContextId);
       if (prevCtxTimer) clearInterval(prevCtxTimer);
       this.postAdRecoveryTimersByContext.set(resolvedContextId, timerHandle);
-      this.postAdRecoveryMetaByContext.set(resolvedContextId, meta);
+      this.#setBoundedMapEntry(this.postAdRecoveryMetaByContext, resolvedContextId, meta, 64);
     } else {
       this.postAdRecoveryTimer = timerHandle;
       this.postAdRecoveryMeta = meta;
@@ -6675,7 +6797,7 @@ export class AdblockEngine {
     if (!entry && allowReacquire) {
       this.lastCleanMasterReacquireAt = nowMs;
       if (acquisitionContextId) {
-        this.lastCleanMasterReacquireAtByContext.set(acquisitionContextId, nowMs);
+        this.#setBoundedMapEntry(this.lastCleanMasterReacquireAtByContext, acquisitionContextId, nowMs, 64);
       }
     }
 
@@ -8152,6 +8274,33 @@ export class AdblockEngine {
             isPreRoll: cached.isPreRoll,
             primaryBaseUrl: primaryUrl,
           })) throw new Error('incompatible-clean-refresh');
+          if (!cached.isPreRoll &&
+            parsedPrimary.hasExplicitDiscontinuitySequence && freshParsed.hasExplicitDiscontinuitySequence &&
+            parsedPrimary.discontinuitySequence !== freshParsed.discontinuitySequence) {
+            const refreshVideo = this.#findPrimaryVideo(false, this.#getPlaybackContextId(contextId));
+            const refreshHasLiveTimeline = Boolean(
+              !this.channelSwitchAwaitingLiveMedia &&
+              refreshVideo && Number(refreshVideo.currentTime) > 0 &&
+              (Number(refreshVideo.readyState) >= 2 || Number(refreshVideo.buffered?.length || 0) > 0)
+            );
+            if (refreshHasLiveTimeline) {
+              const refreshPtsCheck = await this.#probeCrossProfilePtsCompatibility(
+                primaryUrl,
+                parsedPrimary,
+                freshUrl,
+                freshParsed,
+                refreshSignal,
+                { channel, epoch: requestEpoch, profileId: cached.profileId, contextId }
+              );
+              if (refreshPtsCheck.status === 'incompatible') {
+                if (cached.profileId && cached.profileId !== 'proxy') {
+                  this.contaminatedProfileCooldowns.set(cached.profileId, Date.now() + CLEAN_MASTER_PROFILE_COOLDOWN_MS);
+                  this.#clearVerifiedPtsCacheForProfile(channel, requestEpoch, cached.profileId);
+                }
+                throw new Error('incompatible-clean-refresh-pts');
+              }
+            }
+          }
           if (freshElapsed.status === 'compatible') cached.lastElapsedStatus = 'verified';
           cached.lastPrimarySequence = parsedPrimary.hasExplicitMediaSequence ? parsedPrimary.mediaSequence : cached.lastPrimarySequence;
           cached.lastCleanSequence = freshParsed.hasExplicitMediaSequence ? freshParsed.mediaSequence : cached.lastCleanSequence;
@@ -8559,61 +8708,87 @@ export class AdblockEngine {
         resolvedMediaText,
         { isPreRoll, primaryBaseUrl: primaryUrl }
       );
-      const probeVideo = this.#findPrimaryVideo(false, playbackContextId);
-      const hasLiveVideoTimeline = Boolean(
+      const boundProbeVideo = this.#findPrimaryVideo(false, playbackContextId);
+      let fallbackProbeVideo = boundProbeVideo;
+      if (!fallbackProbeVideo && playbackContextId) {
+        this.playerRegistry.scan();
+        if ((this.playerRegistry.getDiagnostics?.()?.activePlayers ?? 0) === 1) {
+          fallbackProbeVideo = this.#findPrimaryVideo(false, null);
+        }
+      }
+      const isLiveVideoElement = (videoEl) => Boolean(
         !this.channelSwitchAwaitingLiveMedia &&
-        probeVideo && Number(probeVideo.currentTime) > 0 &&
-        (Number(probeVideo.readyState) >= 2 || Number(probeVideo.buffered?.length || 0) > 0)
+        videoEl && Number(videoEl.currentTime) > 0 &&
+        (Number(videoEl.readyState) >= 2 || Number(videoEl.buffered?.length || 0) > 0)
       );
+      const hasBoundLiveVideoTimeline = isLiveVideoElement(boundProbeVideo);
+      const hasLiveVideoTimeline = isLiveVideoElement(fallbackProbeVideo);
       let timelineVerificationStatus = 'verified';
       let timelineVerificationReason = 'elapsed-secs-verified';
       if (standardTimelineCompatible && hasLiveVideoTimeline && (!isPreRoll || !decoderUninitialized)) {
         const elapsedPreCheck = checkTwitchElapsedSecsCompatibility(primaryManifest, resolvedMediaText);
-        // When raw window-start elapsed values differed (anchor-adjusted offset windows),
-        // still require binary PTS/fMP4 verification before injecting into an active timeline.
-        if (elapsedPreCheck.status === 'unknown' || elapsedPreCheck.status === 'incompatible') {
-          const ptsCheck = await this.#probeCrossProfilePtsCompatibility(
-            primaryUrl,
-            parsedPrimary,
-            effectiveMediaUrl,
-            parsedClean,
-            combinedSignal,
-            { channel, epoch: requestEpoch, profileId: acquiredProfileId }
-          );
-          if (requestEpoch !== this.channelEpoch || combinedSignal.aborted) {
-            this.#bumpNetworkStats({ staleResultsDiscarded: 1 });
-            return null;
-          }
-          if (ptsCheck.status === 'incompatible') {
-            const tlWdKey = this.#getWatchdogContextKey(playbackContextId);
-            if (tlWdKey) {
-              this.recoveryManager.recordWatchdogSignal({
-                contextId: tlWdKey,
-                channelEpoch: requestEpoch,
-                trigger: 'recurring-timeline-incompatibility',
-                action: ptsCheck.reason || 'segment-pts-epoch-mismatch',
-              });
-              this.#syncWatchdogStatus();
-            }
-            evictProbedMedia();
-            recordMidRollRejection(ptsCheck.reason || 'segment-pts-epoch-mismatch', {
-              clearPending: true,
-              profileId: acquiredProfileId,
-              rotateProfile: true,
-              cooldownMs: 15_000,
-              timelineEvidence: {
-                rejectionReason: ptsCheck.reason || 'segment-pts-epoch-mismatch',
-                elapsedEvidenceStatus: elapsedPreCheck.status,
-                trackKind: ptsCheck.trackKind || null,
-                wrapped: Boolean(ptsCheck.wrapped),
-                primaryPtsSec: ptsCheck.primaryPtsSec ?? null,
-                cleanPtsSec: ptsCheck.cleanPtsSec ?? null,
-                ptsDeltaSeconds: ptsCheck.ptsDeltaSeconds ?? null,
-              },
+        // Even when EXT-X-TWITCH-ELAPSED-SECS reports matching broadcast uptime,
+        // a different CDN/transcode profile (e.g. popout) can carry a multi-hour
+        // binary PTS/fMP4 epoch jump (observed: 9392.027s). Probe binary PTS once
+        // (cached 60s) before injecting into an active timeline.
+        const ptsCheck = await this.#probeCrossProfilePtsCompatibility(
+          primaryUrl,
+          parsedPrimary,
+          effectiveMediaUrl,
+          parsedClean,
+          combinedSignal,
+          { channel, epoch: requestEpoch, profileId: acquiredProfileId, contextId }
+        );
+        if (requestEpoch !== this.channelEpoch || combinedSignal.aborted) {
+          this.#bumpNetworkStats({ staleResultsDiscarded: 1 });
+          return null;
+        }
+        if (ptsCheck.status === 'incompatible') {
+          const tlWdKey = this.#getWatchdogContextKey(playbackContextId);
+          if (tlWdKey) {
+            this.recoveryManager.recordWatchdogSignal({
+              contextId: tlWdKey,
+              channelEpoch: requestEpoch,
+              trigger: 'recurring-timeline-incompatibility',
+              action: ptsCheck.reason || 'segment-pts-epoch-mismatch',
             });
-            return null;
+            this.#syncWatchdogStatus();
           }
-          if (ptsCheck.status === 'unknown') {
+          this.#clearVerifiedPtsCacheForProfile(channel, requestEpoch, acquiredProfileId);
+          evictProbedMedia();
+          recordMidRollRejection(ptsCheck.reason || 'segment-pts-epoch-mismatch', {
+            clearPending: true,
+            profileId: acquiredProfileId,
+            rotateProfile: true,
+            cooldownMs: 15_000,
+            timelineEvidence: {
+              rejectionReason: ptsCheck.reason || 'segment-pts-epoch-mismatch',
+              elapsedEvidenceStatus: elapsedPreCheck.status,
+              trackKind: ptsCheck.trackKind || null,
+              wrapped: Boolean(ptsCheck.wrapped),
+              primaryPtsSec: ptsCheck.primaryPtsSec ?? null,
+              cleanPtsSec: ptsCheck.cleanPtsSec ?? null,
+              ptsDeltaSeconds: ptsCheck.ptsDeltaSeconds ?? null,
+            },
+          });
+          return null;
+        }
+        if (ptsCheck.status === 'unknown') {
+          const discMismatch = Boolean(
+            parsedPrimary.hasExplicitDiscontinuitySequence &&
+            parsedClean.hasExplicitDiscontinuitySequence &&
+            parsedPrimary.discontinuitySequence !== parsedClean.discontinuitySequence
+          );
+          const hasPriorDisjointGap = Boolean(this.handledDisjointGapSignatures?.size > 0);
+          const riskyUnknownFallback = Boolean(
+            elapsedPreCheck.status === 'unknown' ||
+            elapsedPreCheck.status === 'incompatible' ||
+            elapsedPreCheck.adjustedViaAnchor === true ||
+            discMismatch ||
+            hasPriorDisjointGap
+          );
+          if (hasBoundLiveVideoTimeline && riskyUnknownFallback ||
+            (!hasBoundLiveVideoTimeline && (discMismatch || hasPriorDisjointGap || elapsedPreCheck.adjustedViaAnchor === true))) {
             timelineVerificationStatus = 'unknown';
             timelineVerificationReason = ptsCheck.reason || 'pts-probe-unknown';
             const bufferAheadForUnknown = this.#getBufferAheadSeconds(playbackContextId);
@@ -8631,14 +8806,19 @@ export class AdblockEngine {
                 timelineVerificationStatus,
                 timelineVerificationReason,
                 elapsedEvidenceStatus: elapsedPreCheck.status,
+                adjustedViaAnchor: Boolean(elapsedPreCheck.adjustedViaAnchor),
+                discMismatch,
+                hasPriorDisjointGap,
                 bufferAheadSeconds: bufferAheadForUnknown,
               },
             });
             return null;
-          } else {
-            timelineVerificationStatus = 'verified';
-            timelineVerificationReason = ptsCheck.verification || 'binary-pts-verified';
           }
+          timelineVerificationStatus = 'elapsed-secs-only';
+          timelineVerificationReason = ptsCheck.reason || 'pts-probe-unavailable';
+        } else {
+          timelineVerificationStatus = 'verified';
+          timelineVerificationReason = ptsCheck.verification || 'binary-pts-verified';
         }
       }
       let independentlyVerifiedInitialMedia = null;
@@ -8908,6 +9088,8 @@ export class AdblockEngine {
         profileId: acquiredProfileId,
         acquisitionId: typeof acquired === 'object' ? acquired.acquisitionId : null,
         lastCleanSequence: parsedClean.hasExplicitMediaSequence ? parsedClean.mediaSequence : null,
+        timelineVerificationStatus,
+        timelineVerificationReason,
       };
     } catch (error) {
       if (requestEpoch === this.channelEpoch && !signal?.aborted && !this.channelAbortController.signal.aborted) {
@@ -9323,7 +9505,7 @@ export class AdblockEngine {
           this.activeAdContext = null;
           const hadDeliveredCleanHandoff = Boolean(this.#getVerifiedHandoff(playbackContextId)?.deliveryConfirmed);
           if (hadDeliveredCleanHandoff) {
-            this.lastDeliveredCleanHandoffAtByContext.set(playbackContextId || '__legacy__', nowCleanMs);
+            this.#setBoundedMapEntry(this.lastDeliveredCleanHandoffAtByContext, playbackContextId || '__legacy__', nowCleanMs, 64);
           }
           this.#clearVerifiedHandoff(playbackContextId);
           const endedAdBreakKey = this.activeAdBreakKey || this.lastProcessedAdBreakKey;
@@ -9677,6 +9859,57 @@ export class AdblockEngine {
             }
             return rewritten.manifest;
           }
+          let handoffVideo = this.#findPrimaryVideo(false, handoffContextId);
+          if (!handoffVideo && handoffContextId) {
+            this.playerRegistry.scan();
+            if ((this.playerRegistry.getDiagnostics?.()?.activePlayers ?? 0) === 1) {
+              handoffVideo = this.#findPrimaryVideo(false, null);
+            }
+          }
+          const progressCheck = this.#recordAndCheckCleanHandoffProgress(handoffContextId, {
+            channel,
+            epoch: requestEpoch,
+            profileId: midRollResult.profileId,
+            cleanMediaUrl: midRollResult.cleanMediaUrl,
+            video: handoffVideo,
+          });
+          if (progressCheck.stalled) {
+            const stalledProfileId = midRollResult.profileId || null;
+            this.#clearVerifiedHandoff(handoffContextId);
+            this.handoffProgressByContext.delete(handoffContextId || '__legacy__');
+            if (handoffContextId) this.cleanMediaPreparationsByContext.delete(handoffContextId);
+            else this._legacyCleanMediaPreparationInFlight = null;
+            if (stalledProfileId && stalledProfileId !== 'proxy') {
+              const stallNow = Date.now();
+              this.contaminatedProfileCooldowns.set(stalledProfileId, stallNow + CLEAN_MASTER_PROFILE_COOLDOWN_MS);
+              this.#clearVerifiedPtsCacheForProfile(channel, requestEpoch, stalledProfileId);
+              if (CLEAN_MASTER_PROFILES.some((p) => (this.contaminatedProfileCooldowns.get(p.id) ?? 0) <= stallNow)) {
+                if (handoffContextId) this.lastCleanMasterReacquireAtByContext.set(handoffContextId, 0);
+                else this.lastCleanMasterReacquireAt = 0;
+              }
+            }
+            const stallWdKey = this.#getWatchdogContextKey(handoffContextId);
+            if (stallWdKey) {
+              this.recoveryManager.recordWatchdogSignal({
+                contextId: stallWdKey,
+                channelEpoch: requestEpoch,
+                trigger: 'decoder-stall',
+                action: 'clean-handoff-no-decoder-progress',
+              });
+              this.#syncWatchdogStatus();
+            }
+            this.logger.warn('Stage2N', 'Clean media handoff invalidated after repeated deliveries without decoder progress', {
+              channel,
+              contextId: handoffContextId,
+              profileId: stalledProfileId,
+              deliveries: progressCheck.deliveries,
+              noProgressDeliveries: progressCheck.noProgressDeliveries,
+              elapsedMs: progressCheck.elapsedMs,
+              currentTime: progressCheck.currentTime,
+              decodedFrames: progressCheck.decodedFrames,
+            });
+            return rewritten.manifest;
+          }
           if (midRollResult.reused) {
             const currentHandoff = this.#getVerifiedHandoff(handoffContextId);
             if (!currentHandoff || currentHandoff.channel !== channel || currentHandoff.epoch !== requestEpoch ||
@@ -9721,6 +9954,8 @@ export class AdblockEngine {
               qualityDowngrade: Boolean(midRollResult.qualityDowngrade),
               configKey,
               lastElapsedStatus: checkTwitchElapsedSecsCompatibility(manifest, midRollResult.mediaText).status === 'compatible' ? 'verified' : null,
+              timelineVerificationStatus: midRollResult.timelineVerificationStatus || 'unknown',
+              timelineVerificationReason: midRollResult.timelineVerificationReason || null,
               deliveryConfirmed: true,
               deliveredAt: Date.now(),
             }, handoffContextId);
@@ -9787,7 +10022,7 @@ export class AdblockEngine {
               this.#recordStatEvent('d', stage2BreakKey, 1);
             }
             this.lastProcessedAdBreakKey = stage2BreakKey;
-            if (handoffContextId) this.lastProcessedAdBreakKeyByContext.set(handoffContextId, stage2BreakKey);
+            if (handoffContextId) this.#setBoundedMapEntry(this.lastProcessedAdBreakKeyByContext, handoffContextId, stage2BreakKey, 64);
             this.#recordBlockedAdBreak(stage2BreakKey, 'stage-2-clean-handoff', {
               channel,
               contextId: handoffContextId,
@@ -9805,6 +10040,8 @@ export class AdblockEngine {
             mediaState: handoffContextId ? this.mediaContexts.getContext(handoffContextId)?.stateMachine?.state || null : null,
             playerIds: handoffContextId ? [...(this.mediaContexts.getContext(handoffContextId)?.playerIds || [])] : [],
             cacheReuse: Boolean(midRollResult.cacheReuse),
+            timelineVerificationStatus: midRollResult.timelineVerificationStatus || null,
+            timelineVerificationReason: midRollResult.timelineVerificationReason || null,
             handoffWaitMs: Math.max(0, Date.now() - cleanHandoffWaitStartedAt),
             primarySequence: parsedPrimary.mediaSequence ?? null,
             cleanSequence: candidateParsed.mediaSequence ?? null,
@@ -9890,7 +10127,7 @@ export class AdblockEngine {
           });
         } else if (rewritten.adBlockingGap && (rewritten.stats?.gapMarkedCount || 0) > 0) {
           this.lastProcessedAdBreakKey = currentAdBreakKey;
-          if (mediaCtx?.id) this.lastProcessedAdBreakKeyByContext.set(mediaCtx.id, currentAdBreakKey);
+          if (mediaCtx?.id) this.#setBoundedMapEntry(this.lastProcessedAdBreakKeyByContext, mediaCtx.id, currentAdBreakKey, 64);
           this.#recordBlockedAdBreak(currentAdBreakKey, 'ad-blocking-gap', {
             channel,
             contextId: mediaCtx?.id || null,
@@ -9898,7 +10135,7 @@ export class AdblockEngine {
           });
         } else if (!rewritten.usedSafeFallback && stage === 'stage-3-strict' && (rewritten.stats?.strippedCount || 0) > 0) {
           this.lastProcessedAdBreakKey = currentAdBreakKey;
-          if (mediaCtx?.id) this.lastProcessedAdBreakKeyByContext.set(mediaCtx.id, currentAdBreakKey);
+          if (mediaCtx?.id) this.#setBoundedMapEntry(this.lastProcessedAdBreakKeyByContext, mediaCtx.id, currentAdBreakKey, 64);
           this.#recordBlockedAdBreak(currentAdBreakKey, 'stage-3-strict', {
             channel,
             contextId: mediaCtx?.id || null,
@@ -10306,6 +10543,7 @@ export class AdblockEngine {
     this.mp4InitInfoCache.clear();
     this.verifiedPtsProfileCache.clear();
     this.lastDeliveredCleanHandoffAtByContext.clear();
+    this.handoffProgressByContext.clear();
     this.cleanMediaPreparationsByContext.clear();
     this.lastProcessedAdBreakKeyByContext.clear();
     this.cleanHandoffConfirmBaselineByKey.clear();

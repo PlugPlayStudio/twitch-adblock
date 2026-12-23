@@ -1,25 +1,25 @@
 {
-  "name": "twitch-adblock-userscript",
-  "version": "2.1.0",
-  "description": "Twitch Adblock v2.1.0 userscript core and build pipeline",
-  "author": "PlugPlayStudio",
-  "homepage": "https://github.com/PlugPlayStudio/twitch-adblock",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/PlugPlayStudio/twitch-adblock.git"
-  },
-  "bugs": {
-    "url": "https://github.com/PlugPlayStudio/twitch-adblock/issues"
-  },
-  "type": "module",
-  "scripts": {
-    "build": "node scripts/build.mjs",
-    "build:beta": "node scripts/build.mjs --beta",
-    "watch": "node scripts/build.mjs --watch",
-    "check": "node --check src/main.js && node --check src/core/config.js && node --check src/core/logger.js && node --check src/core/lifecycle.js && node --check src/core/mediaStateMachine.js && node --check src/core/mediaContext.js && node --check src/core/playerRegistry.js && node --check src/core/workerRegistry.js && node --check src/core/acquisitionManager.js && node --check src/core/playbackManager.js && node --check src/core/recoveryManager.js && node --check src/core/hlsParser.js && node --check src/core/engine.js && node --check src/core/qualityLock.js && node --check src/core/firefoxfix.js && node --check src/core/cosmeticFilter.js && node --check src/core/hooks.js && node --check src/ui/theme.js && node --check src/ui/colorPicker.js && node --check src/ui/styles.js && node --check src/ui/components.js && node --check src/ui/LiquidGlassUI.js"
-  },
-  "devDependencies": {
-    "esbuild": "^0.25.0",
-    "ffmpeg-static": "^5.3.0"
-  }
+    "name":  "twitch-adblock-userscript",
+    "version":  "2.1.1",
+    "description":  "Twitch Adblock v2.1.1 userscript core and build pipeline (Phase 09 maintenance development build)",
+    "author":  "PlugPlayStudio",
+    "homepage":  "https://github.com/PlugPlayStudio/twitch-adblock",
+    "repository":  {
+                       "type":  "git",
+                       "url":  "https://github.com/PlugPlayStudio/twitch-adblock.git"
+                   },
+    "bugs":  {
+                 "url":  "https://github.com/PlugPlayStudio/twitch-adblock/issues"
+             },
+    "type":  "module",
+    "scripts":  {
+                    "build":  "node scripts/build.mjs",
+                    "build:beta":  "node scripts/build.mjs --beta",
+                    "watch":  "node scripts/build.mjs --watch",
+                    "check":  "node --check src/main.js \u0026\u0026 node --check src/core/config.js \u0026\u0026 node --check src/core/logger.js \u0026\u0026 node --check src/core/lifecycle.js \u0026\u0026 node --check src/core/mediaStateMachine.js \u0026\u0026 node --check src/core/mediaContext.js \u0026\u0026 node --check src/core/playerRegistry.js \u0026\u0026 node --check src/core/workerRegistry.js \u0026\u0026 node --check src/core/acquisitionManager.js \u0026\u0026 node --check src/core/playbackManager.js \u0026\u0026 node --check src/core/recoveryManager.js \u0026\u0026 node --check src/core/hlsParser.js \u0026\u0026 node --check src/core/engine.js \u0026\u0026 node --check src/core/qualityLock.js \u0026\u0026 node --check src/core/firefoxfix.js \u0026\u0026 node --check src/core/cosmeticFilter.js \u0026\u0026 node --check src/core/hooks.js \u0026\u0026 node --check src/ui/theme.js \u0026\u0026 node --check src/ui/colorPicker.js \u0026\u0026 node --check src/ui/styles.js \u0026\u0026 node --check src/ui/components.js \u0026\u0026 node --check src/ui/LiquidGlassUI.js"
+                },
+    "devDependencies":  {
+                            "esbuild":  "^0.25.0",
+                            "ffmpeg-static":  "^5.3.0"
+                        }
 }
